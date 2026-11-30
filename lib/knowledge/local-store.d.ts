@@ -42,17 +42,33 @@ export interface LocalKnowledgeDocumentPage {
     hasMore: boolean;
     total: number;
 }
+export interface LocalSearchCacheInfo {
+    documentCount: number;
+    cachePath: string;
+    bytes: number;
+    source: 'memory' | 'file' | 'index' | 'pending' | 'none';
+}
 /** 将用户目录快捷写法解析为实际本地资料库路径。 */
 export declare function resolveLocalStorePath(configuredPath: string): string;
 /** 从中文、英文和技术标识中提取可用于零配置词法检索的 token。 */
 export declare function tokenize(text: string): string[];
 /** 将纯文本资料持久化到零配置本地库，journal 保证中断后可自动补偿。 */
-export declare function addLocalDocument(path: string, title: string, content: string, source?: string, images?: LocalDocumentImage[]): Promise<LocalKnowledgeDocument>;
+export declare function addLocalDocument(path: string, title: string, content: string, source?: string, images?: LocalDocumentImage[], options?: {
+    deferSearchCache?: boolean;
+}): Promise<LocalKnowledgeDocument>;
 /** 先扫描轻量 token 索引做 BM25 召回，再本地精排并按条款边界截取 evidence。 */
 export declare function searchLocalKnowledge(path: string, question: string, topK: number, options?: {
     evidenceCount?: number;
     maxSnippetChars?: number;
 }): Promise<LocalEvidence[]>;
+/** 从当前轻量索引重建检索缓存文件并载入本进程内存。 */
+export declare function buildSearchCache(path: string): Promise<LocalSearchCacheInfo>;
+/** 点击“启动桥接”时优先读缓存文件进内存；缺失或过期时按选项重建或留给后台。 */
+export declare function warmSearchCache(path: string, options?: {
+    rebuildIfMissing?: boolean;
+}): Promise<LocalSearchCacheInfo>;
+/** 删除本进程的检索缓存条目；缓存文件靠索引签名判断过期。 */
+export declare function invalidateSearchCache(path: string): void;
 /** 返回本地知识库概览，只读取常数大小清单。 */
 export declare function localKnowledgeOverview(path: string): Promise<{
     documentCount: number;
