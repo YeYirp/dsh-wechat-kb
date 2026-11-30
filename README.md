@@ -99,7 +99,4 @@ dsh plugin install ./dsh-wechat-kb-1.1.2.tgz
 ## MIT
 
 本包及其包含的两个上游组件均按 MIT 许可证发布，完整条款见仓库 `LICENSE`。MIT 允许使用、复制、修改、合并、发布、分发、再许可和销售，条件是保留版权与许可声明；软件按「原样」提供，不作任何担保。
-
-- 微信桥接部分：© Yuuyuko-uu / thawline
-- 知识复习部分：© 其原作者（上游 README 标为 MIT）
 - 合并包不对上游功能主张著作权
