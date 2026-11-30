@@ -117,7 +117,7 @@ dsh plugin --profile desktop add github:thawline/dsh-wechat-bridge
 | 试运行 | 开 | 开着 = 只在日志里记「该发什么」，不真发 |
 | 默认会话 | 空 | 微信来的消息进哪一间 |
 | 单独绑定 | 空 | 一个微信聊天 → 一间会话。聊天那边可填显示名，也可填 wxid / `xxx@chatroom`；「最近来找过的」里点一下就绑上默认会话 |
-| 接口令牌 | 空 | Python 侧请求要带的口令，留空不校验 |
+| 接口令牌 | 空 | 兼容旧宿主的请求口令；当前宿主不校验，留空即可 |
 | 解释器 | 空 | 一个装好 `wechatauto-replica` 的 `python.exe`，填了就不用建 venv |
 | 主人 | 空 | wxid 或昵称，逗号分隔 |
 | 外人只能聊天 | 开 | 见上面「权限」 |
