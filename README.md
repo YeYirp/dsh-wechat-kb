@@ -92,7 +92,7 @@ dsh plugin install ./dsh-wechat-kb-1.1.2.tgz
 | 来源插件 | 版本 | 作者 / 仓库 | 本包保留的内容 |
 | --- | --- | --- | --- |
 | `dsh-wechat-bridge` | 1.4.0 | thawline / [dsh-wechat-bridge](https://github.com/thawline/dsh-wechat-bridge) | 微信本地库收消息、UI 自动化发消息、`/dsh-wechat-bridge/*` 路由、`wechat_send` / `wechat_status` 工具、Python 桥接与运行环境管理、「微信」设置段 |
-| `dsh-project-knowledge-review` | 0.5.14 | HeWhenJay / [dsh-project-knowledge-review](https://github.com/HeWhenJay/dsh-project-knowledge-review) | 本地知识库：导入、图片 OCR、音频转写、检索、复习提示词；`project_knowledge_*` 七个工具；`/api/project-knowledge-review/*` 路由；「知识复习」设置段 |
+| `dsh-project-knowledge-review` | 0.5.0 | HeWhenJay / [dsh-project-knowledge-review](https://github.com/HeWhenJay/dsh-project-knowledge-review) | 本地知识库：导入、图片 OCR、音频转写、检索、复习提示词；`project_knowledge_*` 七个工具；`/api/project-knowledge-review/*` 路由；「知识复习」设置段 |
 
 两边 README 原文在 `docs/wechat-bridge-README.md` 和 `docs/project-knowledge-review-README.md`，更新日志在 `docs/wechat-bridge-CHANGELOG.md`，截图在 `docs/images/`。上游文档是功能细节最准确的说明书，本 README 只讲合并后哪里不一样。
 
