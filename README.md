@@ -4,7 +4,7 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 源码版本 | 1.0.5 |
+| 源码版本 | 1.1.0 |
 | 许可 | MIT |
 | 宿主 | DSH（cordis bundle，条目 id `dsh-wechat-kb`） |
 | 来源 | 由两个上游插件合并，功能实现基本沿用 |
@@ -21,15 +21,22 @@
 ## 安装
 
 ```bash
-# 推荐：从 git 安装（源码 1.0.5）
+# 推荐：从 git 安装（源码 1.1.0）
 dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git
 
 # 或在仓库根目录重新打包后安装
 npm pack
-dsh plugin install ./dsh-wechat-kb-1.0.5.tgz
+dsh plugin install ./dsh-wechat-kb-1.1.0.tgz
 ```
 
-未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。市场目录与 tarball 已同步到 1.0.5。
+未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。市场目录与 tarball 已同步到 1.1.0。
+
+## 1.1.0 更新
+
+- **设置页与发送接口要鉴权**：设置、测试、发送、启停桥接等路由必须带 DSH 登录或桥接令牌；没配令牌时宿主给桥接一次性令牌，空令牌不再等于谁都能调。`outbox/ack`、`bridge/status`、`check-update` 也一并收口。
+- **用量回复不再绕过发件闸门**：用量报告和普通回答走同一条出站队列，试运行、总开关、群里没被 @ 都在这里判。
+- **@ 默认走 UIA**：不再先等 OCR 版失败；出站队列仍按 0.5 秒轮询。
+- **设置页文案对齐实际能力**：去掉「支持收图看表情包」的描述。
 
 ## 首次使用
 

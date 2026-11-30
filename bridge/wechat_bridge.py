@@ -19,7 +19,6 @@ import argparse
 import base64
 import hashlib
 import html
-import importlib.util
 import json
 from itertools import permutations
 import os
@@ -50,10 +49,6 @@ except Exception:
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG_PATH = os.path.join(HERE, "bridge.log")
-
-# OCR 版真 @ 依赖 winsdk；没装时它每次都要先失败一遍（约 10 秒）才回退 UIA。
-# 启动时只探测一次，后面直接跳过，省掉这段固定空等。
-_HAS_WINSDK = importlib.util.find_spec("winsdk") is not None
 
 # 可选的小补丁：同目录有 uia_compat.py 就加载（某些微信小版本需要）
 UIA_COMPAT = True
@@ -1412,7 +1407,7 @@ def main():
             return False
 
     def _艾特靠UIA(g, member, text, chat):
-        """不走 OCR（本机没 winsdk）：用 UIA 在输入框打 @，再在成员弹层里按名字点人。
+        """默认走 UIA：用 UIA 在输入框打 @，再在成员弹层里按名字点人。
         已经在目标群里就不重新搜索群，免得多余的「搜群→点进去」动作。"""
         try:
             from wechatauto.uia_driver import _find_by
@@ -1528,7 +1523,7 @@ def main():
 
     def _发带艾特(g, member, text, chat, member_id=""):
         """群里真 @ 到 member 再发正文。
-        依次试：库里的 OCR 版（要 winsdk）→ 纯 UIA 点成员 → 过滤式；
+        依次试：UIA 点成员 → 过滤式；
         实在找不到就把整条回复（带「@名字」）当普通文字粘出去，至少消息不会丢。
 
         群友改昵称/群昵称时：用消息里带的那个名字先试，不行再用 wxid 去库里查一遍现在的昵称，
@@ -1548,21 +1543,6 @@ def main():
                 候选.append(最新)
                 log("群友可能改名了：@%s 试不通时改试库里的当前昵称「%s」" % (member, 最新))
         for 名 in 候选:
-            if _HAS_WINSDK:
-                try:
-                    r = g.at_member(名, text, chat, verify=True)
-                    if r:
-                        log("已真 @%s 并发送：%s" % (名, text[:30]))
-                        return True
-                    log("真 @%s 没成功（OCR 版）" % 名)
-                except Exception as e:  # noqa: BLE001
-                    log("真 @%s 异常（OCR 版）：%r" % (名, e))
-                try:
-                    _清空输入框()
-                except Exception:
-                    pass
-            elif 名 == 候选[0]:
-                log("本机没装 winsdk，跳过 OCR 版 @，直接用 UIA")
             if _艾特靠UIA(g, 名, text, chat):
                 log("已真 @%s（UIA）并发送：%s" % (名, text[:30]))
                 return True
