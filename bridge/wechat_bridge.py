@@ -126,8 +126,6 @@ def refresh_config():
             "日记目录": str(c.get("日记目录") or "").strip(),
             "主人": [str(x).strip() for x in (c.get("主人") or []) if str(x).strip()],
             "屏蔽": [str(x).strip() for x in (c.get("屏蔽") or []) if str(x).strip()],
-            "群回复间隔秒": max(0.0, float(c.get("群回复间隔秒") or 0)),
-            "群每小时上限": max(0.0, float(c.get("群每小时上限") or 0)),
         }
         CFG["活跃群"] = _活跃群列表()
         CFG_TS = time.time()
@@ -325,27 +323,6 @@ def main():
         if name:
             name_cache[username] = name
         return name
-
-    # ---------- 群回复频率 ----------
-
-    chat_hits = {}      # 群名 -> [时间戳]
-
-    def 频率允许(chat):
-        gap = CFG.get("群回复间隔秒") or 0
-        per_hour = CFG.get("群每小时上限") or 0
-        if not gap and not per_hour:
-            return True
-        now = time.time()
-        hits = [t for t in chat_hits.get(chat, []) if now - t < 3600]
-        if gap and hits and now - hits[-1] < gap:
-            log("群频率：%s 刚回过，%.0f 秒内不再接" % (chat, gap))
-            return False
-        if per_hour and len(hits) >= per_hour:
-            log("群频率：%s 这一小时已经接了 %d 次，够了" % (chat, len(hits)))
-            return False
-        hits.append(now)
-        chat_hits[chat] = hits
-        return True
 
     # ---------- 屏蔽 / 主人 / 日记 / 群上下文 ----------
 
