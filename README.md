@@ -29,7 +29,7 @@ npm pack
 dsh plugin install ./dsh-wechat-kb-1.1.3.tgz
 ```
 
-未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。市场清单已更新到 1.1.3；tarball 用上面的 `npm pack` 生成后放到 `tarballs/`。
+未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。市场清单与 tarball 已更新到 1.1.3：包放在仓库 `tarballs/dsh-wechat-kb-1.1.3.tgz`，同时作为 [v1.1.3 Release](https://github.com/YeYirp/dsh-wechat-kb/releases/tag/v1.1.3) 的资产提供下载（431 KB，sha256 `5bda4aeb…`）。
 
 ## 1.1.3 更新
 
