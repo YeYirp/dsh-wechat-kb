@@ -1,0 +1,9 @@
+*.test.js
+wechat-client.js
+knowledge/web-client.js
+knowledge/client-settings.js
+knowledge/*.test.js
+knowledge/*.test.d.ts
+*.bak*
+knowledge/*.bak*
+knowledge/*.patched-*

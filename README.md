@@ -4,7 +4,7 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 源码版本 | 1.1.4 |
+| 源码版本 | 1.1.5 |
 | 许可 | MIT |
 | 宿主 | DSH（cordis bundle，条目 id `dsh-wechat-kb`） |
 | 来源 | 由两个上游插件合并，功能实现基本沿用 |
@@ -21,15 +21,15 @@
 ## 安装
 
 ```bash
-# 推荐：从 git 安装（源码 1.1.4）
-dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git
+# v1.1.5 从独立发布分支安装（不改变 main）
+dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git#release/1.1.5
 
 # 或在仓库根目录重新打包后安装
 npm pack
-dsh plugin install ./dsh-wechat-kb-1.1.4.tgz
+dsh plugin install ./dsh-wechat-kb-1.1.5.tgz
 ```
 
-未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。市场清单与 tarball 已更新到 1.1.4：包放在仓库 `tarballs/dsh-wechat-kb-1.1.4.tgz`，同时作为 [v1.1.4 Release](https://github.com/YeYirp/dsh-wechat-kb/releases/tag/v1.1.4) 的资产提供下载（460,972 B，sha256 `3d2e3384…`）。
+未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。v1.1.5 的市场清单指向 `release/1.1.5`，安装包为 `tarballs/dsh-wechat-kb-1.1.5.tgz`。Git 分支和标签发布不等同于 GitHub Release 资产上传；请以实际资产列表为准。历史 v1.1.4 安装包保留供回滚。
 
 ## 1.1.3 更新
 
@@ -40,6 +40,16 @@ dsh plugin install ./dsh-wechat-kb-1.1.4.tgz
 - **内嵌图按真实字节命名**：压缩成 JPEG 的内嵌图统一以 `.jpg` 上传，避免后缀与内容不符被判错类型。
 - **上传与下载地址同样过私网校验**：服务端返回的 `file_url` / `markdown_url` 和入参 URL 一样校验，堵住可配置 Base URL 下的 SSRF 缺口。
 - **上传补 `content-type`**：预签名若校验该字段，不再因缺这个头直接 403 回退。
+
+## 1.1.5 更新
+
+- **MinerU 调度更可靠**：共享有界并发队列，429/暂时性网络错误/5xx 在总截止时间内退避重试，遵守 Retry-After；认证、类型或文件参数错误不反复请求。某个文件回退 OCR 不会关闭后续文件的 MinerU 路线；不修改用户开关，不保证服务方永不限流或封禁。
+- **明确导入边界**：Word/Excel/PPT 仍由本地解析器读取文字、表格和内嵌图片；PDF 优先提取文字，内嵌图或必要渲染页进入 MinerU/OCR；不是把所有原件上传到 MinerU。URL 大小/格式不支持和耗尽总预算仍可按原设置回退 OCR。
+- **群聊和私聊回归**：修复私聊读取未初始化原始提问的问题；保留白名单、绑定、只认当前问题和 UIA 失败时不乱点桌面的保护。
+- **统一跨语言检索入口**：工具与微信使用同一问题/需求分离、检索翻译和目标语言选择流程，验证数字、单位、型号、否定条件；翻译不可用原文回退，不要求给每种问法硬编码词表。
+- **检索准确性优先**：保留 GitHub v1.1.4 的索引4/cache5、章节定位、标题命中、壳内容标识；覆盖率阈值采用0.6并同步宿主，因为0.5在拒答回归中产生误命中。参数表保留完整多行表头、材料及目标行；相邻厚度明确标记参考。
+- **分发瘦身**：安装包排除旧独立前端副本、测试、日志、Python缓存和补丁备份；这些测试仍保留在源码仓库。运行时仍只有一个合并设置页与原路由，资料格式及用户设置不变。
+- **限制**：翻译正确也可能因词法措辞差异漏召回；不承诺任意语言百分百命中。关闭OCR或未配置模型/凭据时多语言按本地可用能力降级。测试资料与用户知识库隔离。
 
 ## 1.1.4 更新
 

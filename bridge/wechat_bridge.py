@@ -2595,6 +2595,7 @@ def main():
                 diary_append(chat, create_time, nickname or "某人", content)
 
             # 群里：只有真的 @ 了本账号才进 DSH；没 @ 一律不理（叫昵称、别名都不算）
+            原话 = content
             at_me = False
             if is_group:
                 # 真 @ 时微信会在名字后面插一个不可见分隔符 U+2005（「@海阔天空\u2005你好」）；
@@ -2608,7 +2609,6 @@ def main():
                 )
                 if not at_me:
                     return
-                原话 = content
                 prefix = group_context(username, chat, CFG["群上下文条数"])
                 hint = ("（这条 @ 了你，必须回。回复开头带上 @%s 。"
                         "有检索结果就尽量回答：能完整回答就完整回答；只能回答一部分时，先答能确认的部分，"

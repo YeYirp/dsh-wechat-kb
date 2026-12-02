@@ -1,2 +1,5 @@
 bridge.log
 wechatauto_logs/
+__pycache__/
+*.pyc
+test_*.py

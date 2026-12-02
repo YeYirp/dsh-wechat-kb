@@ -1,3 +1,13 @@
 *.bak
+*.bak-*
+*.patched-*
+**/__pycache__/
+**/*.pyc
 bridge/bridge.log
 bridge/wechatauto_logs/
+**/*.test.js
+**/*.test.d.ts
+bridge/test_*.py
+lib/wechat-client.js
+lib/knowledge/web-client.js
+lib/knowledge/client-settings.js
