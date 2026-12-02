@@ -245,6 +245,103 @@ def http_json(path, payload=None, method=None):
         return {"ok": False, "说": str(e)}
 
 
+# ---------- 上游补丁：WAL 合并后的页数写错 ----------
+
+def _patch_wal_page_count():
+    """修 wechatauto 1.3.0.2 的 _merge_wal：把 SQLite 头里的「数据库页数」写成了文件大小。
+
+    原代码（wechatauto/db.py:1679）：
+        new_pages = max(hdr_pages, max_pgno, db_pages)
+    其中 db_pages = (文件大小 + 4095) // 4096。解密出来的主库文件通常远大于它的
+    逻辑页数（本机实测逻辑 110 页、文件 30MB = 7680 页），于是页 1 的头被改成 7680，
+    紧接着的 PRAGMA quick_check 就报 `Page 111: never used`，合并结果被整份丢弃，
+    日志刷「WAL 合并失败（微信持续写入），改用仅主库快照（可能缺少最近消息）」。
+
+    后果有两个：① 读不到 WAL 里最新的消息，对方刚说的话要等微信 checkpoint 才看得见，
+    表现就是「答上一条」；② 每轮都白做一次全量解密 + 两次重试 + 两次全库校验。
+
+    db_pages 本来就不该参与：WAL 合并只会覆盖已有页或在尾部追加页，页数的上界是
+    「原来的页数」和「这次写到的最大页号」，跟文件在磁盘上占多大没有关系。
+    所以这里只去掉 db_pages 这一项，其余逻辑（salt 过滤、页类型校验、原子替换）不动。
+
+    另外把返回值从「扫过的帧数」改成「真正应用的帧数」：调用方把它写进 stamp 的
+    applied 字段，扫过但 salt 不匹配的帧算应用过会让增量判断偏乐观。
+    """
+    try:
+        import struct as _struct
+
+        from wechatauto import db as _db
+    except Exception as e:
+        log("WAL 页数补丁：拿不到 wechatauto.db（跳过）：", repr(e))
+        return False
+    目标 = getattr(_db.WeChatDB, "_merge_wal", None)
+    if 目标 is None:
+        log("WAL 页数补丁：这个版本没有 _merge_wal，跳过")
+        return False
+    if getattr(_db.WeChatDB, "_dsh_wal_pages_patch", False):
+        return True
+
+    def _merge_wal(self, dst, wal_path, key, from_frame):
+        if not os.path.exists(dst):
+            return 0
+        页大小 = _db.PAGE_SZ
+        out = open(dst, "r+b")
+        try:
+            max_pgno = 0
+            applied = 0
+            with open(wal_path, "rb") as wal:
+                wal_hdr = wal.read(self.WAL_HEADER_SZ)
+                wal_salt = wal_hdr[16:24]
+                n = (os.path.getsize(wal_path) - self.WAL_HEADER_SZ) // self.WAL_FRAME_SZ
+                for i in range(from_frame, n):
+                    wal.seek(self.WAL_HEADER_SZ + i * self.WAL_FRAME_SZ)
+                    hdr = wal.read(24)
+                    page = wal.read(页大小)
+                    if len(page) < 页大小:
+                        break
+                    pgno = _struct.unpack(">I", hdr[:4])[0]
+                    # 只合并和当前 WAL 头同一世代的帧：微信 checkpoint 会让 salt+1，
+                    # 旧世代帧会用过期页盖掉新数据。
+                    if hdr[8:16] != wal_salt:
+                        continue
+                    pt = _db._decrypt_page(key, page, pgno)
+                    if pgno == 1:
+                        if len(key) == 48:
+                            if len(pt) < 页大小 or pt[16:18] != b"\x01\x01":
+                                continue
+                        elif pt[:16] != b"SQLite format 3\x00":
+                            continue
+                    elif pt[0] not in (0, 2, 5, 10, 13):
+                        continue
+                    out.seek((pgno - 1) * 页大小)
+                    out.write(pt)
+                    max_pgno = max(max_pgno, pgno)
+                    applied = i + 1
+            out.flush()
+            out.seek(0)
+            page1 = out.read(页大小)
+            if len(page1) >= 32:
+                hdr_pages = _struct.unpack(">I", page1[28:32])[0]
+                # 这就是修的那一行：不再把「文件大小 / 4096」当页数。
+                new_pages = max(hdr_pages, max_pgno)
+                if new_pages != hdr_pages:
+                    out.seek(0)
+                    out.write(page1[:28] + _struct.pack(">I", new_pages) + page1[32:])
+                out.flush()
+        finally:
+            out.close()
+        return applied
+
+    try:
+        _db.WeChatDB._merge_wal = _merge_wal
+        _db.WeChatDB._dsh_wal_pages_patch = True
+    except Exception as e:
+        log("WAL 页数补丁没打上（不影响收消息，但会少最近消息）：", repr(e))
+        return False
+    log("WAL 页数补丁已生效：合并后不再把文件大小当页数")
+    return True
+
+
 def main():
     global HOST_VERSION, ARGS
     ARGS = parse_args()
@@ -272,6 +369,9 @@ def main():
         log("✗ import wechatauto 失败：", repr(e))
         log("  依赖没装好 —— 回 DSH 设置页点「装依赖」")
         return 2
+
+    # 必须在第一次开库之前打：补丁改的是 WAL 合并，开过库就已经按旧逻辑缓存过快照了。
+    _patch_wal_page_count()
 
     if UIA_COMPAT:
         try:

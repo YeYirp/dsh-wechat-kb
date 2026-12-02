@@ -194,7 +194,32 @@ $env:DSH_HOME="$PWD\.testhome"; node _selftest_client.mjs  # 假 React 把设置
 ```powershell
 node --test lib/*.test.js                                  # 出站过滤：来源/依据/30 字照抄/占位
 & "$env:USERPROFILE\.dsh\wechat-bridge-venv\Scripts\python.exe" bridge/test_decode_text.py  # 压缩文本还原
+python bridge/test_wal_page_count.py                       # WAL 合并页数补丁（不需要微信或 venv）
 ```
+
+## WAL 合并页数补丁
+
+桥接启动时会给 `wechatauto` 打一个运行时补丁（`_patch_wal_page_count`，日志里是
+「WAL 页数补丁已生效」）。上游 `wechatauto/db.py` 的 `_merge_wal` 收尾时按
+`max(hdr_pages, max_pgno, db_pages)` 改写 SQLite 页 1 的「数据库页数」，其中
+`db_pages` 是**文件字节数 / 4096**。解密出来的主库文件通常远大于它的逻辑页数
+（实测逻辑 110 页、文件 30MB = 7680 页），于是紧接着的 `PRAGMA quick_check` 报
+`Page 111: never used`，上游把整份合并结果丢掉，日志刷：
+
+```
+WAL 合并失败（微信持续写入），改用仅主库快照（可能缺少最近消息）: message\message_0.db
+```
+
+代价有两个：读不到 WAL 里最新的消息，对方刚说的话要等微信自己 checkpoint 才看得见
+（表现就是「答上一条」）；每轮还白做一次全量解密 + 两次重试 + 两次全库校验。
+
+补丁只去掉 `db_pages` 这一项 —— WAL 合并只会覆盖已有页或在尾部追加页，页数上界是
+「原来的页数」和「这次写到的最大页号」，跟文件在磁盘上占多大无关。salt 世代过滤、
+页类型校验、原子替换都保持原样。另外把返回值从「扫过的帧数」改成「实际应用的帧数」，
+否则 salt 不匹配、根本没写进去的帧也会被记进 stamp 的 `applied`。
+
+改的是内存里的函数，不动 venv 里的第三方文件，所以重装依赖不会把修复弄丢；
+上游哪天自己修了，这个补丁也只是重复做同一件事，不会冲突。
 
 ## 致谢
 
