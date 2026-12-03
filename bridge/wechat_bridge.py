@@ -192,16 +192,12 @@ def zstd_status():
 
 def zstd_decompress(raw):
     """还原一帧 zstd；两种实现都用不了时返回 None。"""
-    if _STDLIB_ZSTD is not None:
-        try:
-            return _STDLIB_ZSTD.ZstdDecompressor().decompress(raw)
-        except Exception:
-            pass
-    if _ZSTANDARD is not None:
-        try:
-            return _ZSTANDARD.ZstdDecompressor().decompress(raw)
-        except Exception:
-            pass
+    for backend in (_STDLIB_ZSTD, _ZSTANDARD):
+        if backend is not None:
+            try:
+                return backend.ZstdDecompressor().decompress(raw)
+            except Exception:
+                pass
     return None
 
 
@@ -429,10 +425,6 @@ def main():
                 return True
         return False
 
-    def is_master(sender_id, nickname):
-        # 这一版没有「主人」概念：谁说话都一样的待遇。
-        return False
-
     def diary_path(chat):
         base = CFG["日记目录"] or os.path.join(os.path.expanduser("~"), ".dsh", "wechat-diary")
         day = time.strftime("%Y-%m-%d")
@@ -616,84 +608,13 @@ def main():
 
     gui_box = {"gui": None}
     send_lock = threading.Lock()
-    # 刚发出去的消息：同一个微信号，自己发的都会进库 ——
-    # 靠这个列表把「我们发的」跟「主人自己在手机上打的」区分开，不然会自问自答。
-    recently_sent = []
-    # 上一次往外发的时间。文件传输助手发完立刻会被读回来，几秒内一律不看（防回环的兜底）
-    STATE = {"last_send": 0.0}
-
-    def 静音窗口操作(gui):
-        """把 gui 上「会主动把微信拉到前台」的方法换成空操作。
-
-        wechatauto 发送前习惯先 ensure_visible()（最小化遮挡窗口 + 置顶 +
-        ShowWindow(SW_RESTORE)），这是窗口在后台发送时自己冒头的最大来源。
-        UIA 写控件不需要窗口在前台，所以这里直接让它「当作已经可见」。
-        图片发送走的是另一条显式前台路径（_ensure_wechat_ready(前台=True)），
-        不受这里影响。
-        """
-        try:
-            if getattr(gui, "_quiet_gui", False):
-                return
-            gui.ensure_visible = lambda *a, **k: True
-            gui.bring_to_front = lambda *a, **k: True
-            gui._minimize_blockers = lambda *a, **k: 0
-            gui._quiet_gui = True
-        except Exception as e:
-            log("静音窗口操作失败（不影响发送）：", repr(e))
+    STATE = {}
 
     def get_gui():
         if gui_box["gui"] is None:
             gui_box["gui"] = WeChatGUI()
             log("WeChatGUI 已就绪")
         return gui_box["gui"]
-
-    def _foreground_wechat():
-        """把微信主窗口拉到前面。只在发送失败重试时用 —— 平时不抢你的前台。"""
-        try:
-            import win32gui
-
-            found = []
-
-            def cb(hwnd, _):
-                try:
-                    if win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd) == "微信":
-                        found.append(hwnd)
-                except Exception:
-                    pass
-                return True
-
-            win32gui.EnumWindows(cb, None)
-            if found:
-                win32gui.ShowWindow(found[0], 9)          # SW_RESTORE
-                win32gui.SetForegroundWindow(found[0])    # 拉到前面
-                time.sleep(0.5)
-                return True
-        except Exception as e:
-            log("把微信窗口拉到前面失败：", repr(e))
-        return False
-
-    def _minimize_wechat():
-        """发完把微信收起来 —— 不然它被拉到前台，主人正在干别的就被打断了。"""
-        try:
-            import win32gui
-
-            found = []
-
-            def cb(hwnd, _):
-                try:
-                    if win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd) == "微信":
-                        found.append(hwnd)
-                except Exception:
-                    pass
-                return True
-
-            win32gui.EnumWindows(cb, None)
-            if found:
-                win32gui.ShowWindow(found[0], 6)          # SW_MINIMIZE
-                return True
-        except Exception as e:
-            log("最小化微信失败：", repr(e))
-        return False
 
     def _强设前台(hwnd):
         """把窗口真正顶到前台。
@@ -743,22 +664,25 @@ def main():
     #       文字走后台（UIA 直接写控件，不需要焦点），失败才抢前台重试；
     #       发完把窗口状态照原样还回去。
 
+    def _查找微信窗口(win32gui):
+        found = []
+
+        def cb(hwnd, _):
+            try:
+                if win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd) == "微信":
+                    found.append(hwnd)
+            except Exception:
+                pass
+            return True
+
+        win32gui.EnumWindows(cb, None)
+        return found[0] if found else None
+
     def _微信窗口():
         try:
             import win32gui
 
-            found = []
-
-            def cb(hwnd, _):
-                try:
-                    if win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd) == "微信":
-                        found.append(hwnd)
-                except Exception:
-                    pass
-                return True
-
-            win32gui.EnumWindows(cb, None)
-            return found[0] if found else None
+            return _查找微信窗口(win32gui)
         except Exception:
             return None
 
@@ -846,71 +770,6 @@ def main():
         threading.Thread(target=跑, daemon=True).start()
         return stopped
 
-    def _install_quiet_uia(u):
-        """给 UIA 引擎打补丁：quiet_mode 下 _activate 直接返回，不抢前台。
-
-        whale-girl 实测 18/18：微信最小化、被遮挡、前台全屏时都能正常发送，
-        所以「把窗口拉到最前」这一步可以省掉。不改第三方库文件，只改实例。
-        """
-        try:
-            import types
-
-            if getattr(u, "_quiet_patch", False):
-                u.quiet_mode = True
-                return
-            orig = getattr(u, "_activate", None)
-            if orig is None:
-                return
-
-            def patched(self, win, _orig=orig):
-                if getattr(self, "quiet_mode", False):
-                    return
-                return _orig(win)
-
-            u._activate = types.MethodType(patched, u)
-
-            # 还有一个漏网的：_force_foreground 会 ShowWindow(SW_RESTORE) +
-            # SetForegroundWindow，把最小化的微信直接拉出来。安静模式下让它
-            # 直接「假装成功」——UIA 写控件并不需要窗口在前台。
-            if not getattr(u, "_quiet_ff", False):
-                try:
-                    u._force_foreground = lambda hwnd: True
-                    u._quiet_ff = True
-                except Exception:
-                    pass
-
-            # 点击补丁：wechatauto 的 _click_ctrl 会 SetCursorPos + 真实鼠标点击，
-            # 切会话/搜索时屏幕上鼠标乱飞就是它。这里优先用 UIA 的 Invoke/Select，
-            # 不碰鼠标；控件不支持时才退回原来的模拟点击。
-            orig_click = getattr(u, "_click_ctrl", None)
-            if orig_click is not None and not getattr(u, "_quiet_click", False):
-                def quiet_click(self, ctrl, right=False, _orig=orig_click):
-                    if right:
-                        return _orig(ctrl, right=True)
-                    err1 = err2 = None
-                    try:
-                        ctrl.GetInvokePattern().Invoke()
-                        log("点击控件：走 Invoke（不动鼠标）")
-                        return True
-                    except Exception as e:
-                        err1 = repr(e)
-                    try:
-                        ctrl.GetSelectionItemPattern().Select()
-                        log("点击控件：走 Select（不动鼠标）")
-                        return True
-                    except Exception as e:
-                        err2 = repr(e)
-                    log("点击控件：退回真实鼠标点击（%s / %s）" % (err1, err2))
-                    return _orig(ctrl, right=False)
-
-                u._click_ctrl = types.MethodType(quiet_click, u)
-                u._quiet_click = True
-
-            u._quiet_patch = True
-            u.quiet_mode = True
-        except Exception as e:
-            log("后台模式补丁没打上（不影响发送）：", repr(e))
-
     # UIA 起不来时的熔断。
     # wechatauto 的 UIA 一失败就退化成「按固定坐标盲点」：每秒两三次扫屏、枚举窗口、
     # 顺手最小化挡着的窗口 —— 主人看到的就是电脑卡成幻灯片，桌面还自己动。
@@ -941,9 +800,7 @@ def main():
         微信跑久了会把 accessibility gate 那个字节归零，缓存的引擎会「假死」：
         还能收消息，但一条也发不出去，只能重启桥接 —— 每次重取能避开这个坑。
 
-        注意：这里**不打 quiet 补丁**。后台静默那条路（_activate 直接返回 +
-        _force_foreground 假装成功）会让窗口没真正激活、后面的点击和粘贴落空，
-        切会话时直接把发送卡死。先回到原生行为：会冒头，但发得出去。
+        保留 UIA 原生激活行为，确保切会话后的点击和粘贴能生效。
         """
         if _uia熔断中():
             return None
@@ -1076,19 +933,8 @@ def main():
             try:
                 import win32gui
 
-                found = []
-
-                def cb(hwnd, _):
-                    try:
-                        if win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd) == "微信":
-                            found.append(hwnd)
-                    except Exception:
-                        pass
-                    return True
-
-                win32gui.EnumWindows(cb, None)
-                if found:
-                    h = found[0]
+                h = _查找微信窗口(win32gui)
+                if h is not None:
                     win32gui.ShowWindow(h, 9)          # SW_RESTORE
                     if not _强设前台(h):
                         # 退路：先最小化再恢复，有时也能把焦点拿回来
@@ -1116,32 +962,6 @@ def main():
                 log("微信窗口准备失败：", repr(e))
             time.sleep(0.4)
         return False
-
-    def 拆条(text: str, 上限: int = 26):
-        """把一段话拆成几条短消息：先按换行分段，长段再按句子拆。"""
-        out = []
-        for 段 in re.split(r"\n+", str(text or "")):
-            段 = 段.strip()
-            if not 段:
-                continue
-            if len(段) <= 上限:
-                out.append(段)
-                continue
-            句们 = re.split(r"(?<=[。！？!?…])", 段)
-            cur = ""
-            for 句 in 句们:
-                if not 句:
-                    continue
-                if len(cur) + len(句) <= 上限:
-                    cur += 句
-                else:
-                    if cur.strip():
-                        out.append(cur.strip())
-                    cur = 句
-            if cur.strip():
-                out.append(cur.strip())
-        return out or [str(text or "").strip()]
-
 
     def _chat_username(chat):
         """聊天名 → 数据库里的 username。群必须走 group_name_to_id（nickname 查不到群）。"""
@@ -1897,7 +1717,6 @@ def main():
                         if not 条id and _already_sent(一, chat, within=25):
                             log("这句刚发过，跳过：%s" % 一[:30])
                             _记发过(一)
-                            recently_sent.append((clean_text(一), time.time()))
                             continue
                         if 艾特:
                             # 群里要真 @ 到人：用 UIA/OCR 在成员选择弹层里点那个人，
@@ -1941,15 +1760,9 @@ def main():
                             _press_enter(2)
                             _press_enter(1, ctrl=True)
                         _kick_enter()
-                        # 拆开发出去的每一条都记账 —— 不然文件传输助手里会被当成主人说的话读回来
-                        recently_sent.append((clean_text(一), time.time()))
                         _记发过(一)
                         time.sleep(0.35)
-                    recently_sent.append((clean_text(text), time.time()))
                     _记发过(text)
-                    STATE["last_send"] = time.time()
-                    if len(recently_sent) > 100:
-                        del recently_sent[:-100]
                     log("✅ 已发到微信（%s）：%s" % (chat, text[:40]))
                     发了 = True
 
@@ -1978,7 +1791,6 @@ def main():
                             time.sleep(0.4)
                     except Exception as e:
                         log("⚠ 发图前准备窗口失败（继续试）：", repr(e))
-                    t0 = time.time()
                     前图时 = _last_image_ts(chat)
                     try:
                         ok_img = _send_image_dib(gui, p, chat)
@@ -2714,12 +2526,6 @@ def main():
         log("⚠ DSH 没应答：%s" % st.get("说"))
 
     log("桥接已就绪。Ctrl+C 停。")
-
-    # 没有「主人」这一概念：不给任何人单独发连上问候
-    def _连上撒娇():
-        return
-
-    threading.Thread(target=_连上撒娇, daemon=True).start()
 
     try:
         while True:
