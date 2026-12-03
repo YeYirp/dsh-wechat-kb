@@ -2,6 +2,7 @@ import Schema from '@deepseek-ai/schemastery';
 export declare const KNOWLEDGE_SETTINGS_NAMESPACE: import("@deepseek-ai/dsh-settings").SettingsNamespace;
 export declare const OCR_API_KEY_REF = "DSH_KNOWLEDGE_OCR_API_KEY";
 export declare const ASR_API_KEY_REF = "DSH_KNOWLEDGE_ASR_API_KEY";
+export declare const MINERU_API_KEY_REF = "DSH_KNOWLEDGE_MINERU_API_KEY";
 export declare const MINERU_AGENT_BASE_URL = "https://mineru.net/api";
 export declare const MINERU_AGENT_MAX_BYTES: number;
 export interface KnowledgeSettings {
@@ -18,6 +19,8 @@ export interface KnowledgeSettings {
     ocrApiKeyEnv: string;
     mineruEnabled: boolean;
     mineruBaseUrl: string;
+    mineruApiKeyEnv: string;
+    mineruApiKey: string;
     mineruMaxBytes: number;
     mineruTimeoutMs: number;
     mineruLanguage: string;

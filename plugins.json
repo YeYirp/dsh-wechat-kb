@@ -2,7 +2,7 @@
   "name": "dsh-wechat-kb",
   "url": "https://github.com/YeYirp/dsh-wechat-kb",
   "source": "https://github.com/YeYirp/dsh-wechat-kb",
-  "updated": "2026-12-02",
+  "updated": "2026-12-03",
   "count": 1,
   "categories": {
     "tools": {
@@ -33,10 +33,10 @@
         "en": "WeChat + local knowledge base for DSH: send and receive WeChat messages, and keep a local knowledge base (import Word/Excel/PDF/images/audio, image OCR, retrieval with citations). A straight merge of dsh-wechat-bridge and dsh-project-knowledge-review with one combined settings page."
       },
       "npm": null,
-      "version": "1.1.5",
-      "install": "github:YeYirp/dsh-wechat-kb#release/1.1.5",
+      "version": "1.1.6",
+      "install": "github:YeYirp/dsh-wechat-kb#release/1.1.6",
       "git": "git+https://github.com/YeYirp/dsh-wechat-kb.git",
-      "tarball": "tarballs/dsh-wechat-kb-1.1.5.tgz",
+      "tarball": "tarballs/dsh-wechat-kb-1.1.6.tgz",
       "added": "2026-11-25"
     }
   ]

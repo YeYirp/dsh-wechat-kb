@@ -4,7 +4,7 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 源码版本 | 1.1.5 |
+| 源码版本 | 1.1.6 |
 | 许可 | MIT |
 | 宿主 | DSH（cordis bundle，条目 id `dsh-wechat-kb`） |
 | 来源 | 由两个上游插件合并，功能实现基本沿用 |
@@ -21,15 +21,15 @@
 ## 安装
 
 ```bash
-# v1.1.5 从独立发布分支安装（不改变 main）
-dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git#release/1.1.5
+# v1.1.6 从独立发布分支安装（不改变 main）
+dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git#release/1.1.6
 
 # 或在仓库根目录重新打包后安装
 npm pack
-dsh plugin install ./dsh-wechat-kb-1.1.5.tgz
+dsh plugin install ./dsh-wechat-kb-1.1.6.tgz
 ```
 
-未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。v1.1.5 的市场清单指向 `release/1.1.5`，安装包为 `tarballs/dsh-wechat-kb-1.1.5.tgz`。Git 分支和标签发布不等同于 GitHub Release 资产上传；请以实际资产列表为准。历史 v1.1.4 安装包保留供回滚。
+未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。v1.1.6 的市场清单指向 `release/1.1.6`，安装包为 `tarballs/dsh-wechat-kb-1.1.6.tgz`。Git 分支和标签发布不等同于 GitHub Release 资产上传；请以实际资产列表为准。历史 v1.1.4 安装包保留供回滚。
 
 ## 1.1.3 更新
 
@@ -40,6 +40,13 @@ dsh plugin install ./dsh-wechat-kb-1.1.5.tgz
 - **内嵌图按真实字节命名**：压缩成 JPEG 的内嵌图统一以 `.jpg` 上传，避免后缀与内容不符被判错类型。
 - **上传与下载地址同样过私网校验**：服务端返回的 `file_url` / `markdown_url` 和入参 URL 一样校验，堵住可配置 Base URL 下的 SSRF 缺口。
 - **上传补 `content-type`**：预签名若校验该字段，不再因缺这个头直接 403 回退。
+
+## 1.1.6 更新
+
+- 新增 MinerU Token 精准解析：凭据库保存、批量上传地址、轮询及有界 ZIP 读取，Token 仅发往官方 API。
+- 本地文件读取上限 1GiB；MinerU 整件精准解析仍限 200MiB，超过会明确报错，不承诺所有 1GiB 文件均可解析。
+- 固定双语开场统一放在微信发送出口，拒答、错误和空答同样覆盖；清理正文重复 @，由发送器提醒一次。
+- 命中证据可携带正文中识别的视频链接，回答末尾附带；没有链接不补造。
 
 ## 1.1.5 更新
 
