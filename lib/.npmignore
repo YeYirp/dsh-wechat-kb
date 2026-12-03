@@ -7,3 +7,5 @@ knowledge/*.test.d.ts
 *.bak*
 knowledge/*.bak*
 knowledge/*.patched-*
+**/*.tmpdir/
+**/*.tmp
