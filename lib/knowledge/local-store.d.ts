@@ -10,6 +10,17 @@ export interface LocalKnowledgeDocument {
     systemCategory?: string;
     userCategory?: string | null;
     images?: LocalDocumentImage[];
+    blocks?: LocalKnowledgeBlock[];
+    questionAliases?: string[];
+}
+export interface LocalKnowledgeBlock {
+    id: string;
+    text: string;
+    sectionPath: string[];
+    kind: 'heading' | 'paragraph' | 'table' | 'ocr';
+    page?: number;
+    imageName?: string;
+    anchorId?: string;
 }
 export interface LocalEvidence {
     documentTitle: string;
@@ -17,6 +28,9 @@ export interface LocalEvidence {
     snippet: string;
     images: LocalDocumentImage[];
     score: number;
+    sectionPath?: string[];
+    page?: number;
+    relatedImageCount?: number;
 }
 export interface LocalDocumentImage {
     path: string;
@@ -55,11 +69,21 @@ export declare function tokenize(text: string): string[];
 /** 将纯文本资料持久化到零配置本地库，journal 保证中断后可自动补偿。 */
 export declare function addLocalDocument(path: string, title: string, content: string, source?: string, images?: LocalDocumentImage[], options?: {
     deferSearchCache?: boolean;
+    blocks?: LocalKnowledgeBlock[];
+    questionAliases?: string[];
 }): Promise<LocalKnowledgeDocument>;
 /** 先扫描轻量 token 索引做 BM25 召回，再本地精排并按条款边界截取 evidence。 */
 export declare function searchLocalKnowledge(path: string, question: string, topK: number, options?: {
     evidenceCount?: number;
     maxSnippetChars?: number;
+    enhanced?: {
+        enabled: boolean;
+        embeddingBaseUrl?: string;
+        embeddingModel?: string;
+        embeddingAllowRemote?: boolean;
+        embeddingApiKey?: string;
+        isActive?: () => boolean;
+    };
 }): Promise<LocalEvidence[]>;
 /** 从当前轻量索引重建检索缓存文件并载入本进程内存。 */
 export declare function buildSearchCache(path: string): Promise<LocalSearchCacheInfo>;
@@ -86,7 +110,7 @@ export declare function listLocalSummaries(path: string, cursor: string | undefi
 /** 创建用户二次分类；空分类也独立持久化，便于先建目录再整理资料。 */
 export declare function createLocalUserCategory(path: string, name: string): Promise<string[]>;
 /** 替换一份本地资料正文并原子重建摘要、分类和检索索引。 */
-export declare function replaceLocalDocumentContent(path: string, id: string, content: string, summary?: string): Promise<LocalKnowledgeDocument>;
+export declare function replaceLocalDocumentContent(path: string, id: string, content: string, summary?: string, options?: { blocks?: LocalKnowledgeBlock[]; questionAliases?: string[] }): Promise<LocalKnowledgeDocument>;
 /** 更新本地摘要、摘要来源、系统初分类或用户二次分类。 */
 export declare function updateLocalDocumentMetadata(path: string, id: string, patch: {
     summary?: string;

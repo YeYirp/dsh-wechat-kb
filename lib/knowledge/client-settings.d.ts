@@ -5,6 +5,12 @@ export interface KnowledgeSettingsView {
     answerPolicy: 'strict' | 'reference';
     localStorePath: string;
     projectName: string;
+    enhancedKnowledgeEnabled?: boolean;
+    localEmbeddingEnabled?: boolean;
+    embeddingBaseUrl?: string;
+    embeddingModel?: string;
+    embeddingAllowRemote?: boolean;
+    embeddingApiKeyEnv?: string;
     requestTimeoutMs: number;
     ocrEnabled: boolean;
     ocrBaseUrl: string;

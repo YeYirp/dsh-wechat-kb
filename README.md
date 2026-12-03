@@ -21,15 +21,20 @@
 ## 安装
 
 ```bash
-# v1.1.6 从独立发布分支安装（不改变 main）
-dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git#release/1.1.6
+# 安装 v1.1.7
+dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git#v1.1.7
 
 # 或在仓库根目录重新打包后安装
 npm pack
-dsh plugin install ./dsh-wechat-kb-1.1.6.tgz
+dsh plugin install ./dsh-wechat-kb-1.1.7.tgz
 ```
 
-未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。v1.1.6 的市场清单指向 `release/1.1.6`，安装包为 `tarballs/dsh-wechat-kb-1.1.6.tgz`。Git 分支和标签发布不等同于 GitHub Release 资产上传；请以实际资产列表为准。历史 v1.1.4 安装包保留供回滚。
+未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。v1.1.7 的市场清单指向 `v1.1.7`，安装包为 `tarballs/dsh-wechat-kb-1.1.7.tgz`。历史安装包保留供回滚。
+
+## 1.1.7 更新
+
+- 默认开启结构化关键词检索、本地向量检索与证据重排序。首次自动下载并校验约 135 MB 的 multilingual E5 Small 模型文件，准备期间使用关键词检索。
+- 保留旧资料，使用已有正文增量建立索引。详见[知识库增强设置](lib/knowledge/enhanced-usage.md)。
 
 ## 1.1.3 更新
 

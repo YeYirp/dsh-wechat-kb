@@ -10,6 +10,12 @@ export interface KnowledgeSettings {
     answerPolicy: 'strict' | 'reference';
     localStorePath: string;
     projectName: string;
+    enhancedKnowledgeEnabled?: boolean;
+    localEmbeddingEnabled?: boolean;
+    embeddingBaseUrl?: string;
+    embeddingModel?: string;
+    embeddingAllowRemote?: boolean;
+    embeddingApiKeyEnv?: string;
     evidenceCount: number;
     evidenceMaxChars: number;
     requestTimeoutMs: number;
