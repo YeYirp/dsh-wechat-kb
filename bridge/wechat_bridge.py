@@ -226,7 +226,13 @@ def decode_wx_text(data):
 
 # ---------- HTTP ----------
 
-def http_json(path, payload=None, method=None):
+def http_json(path, payload=None, method=None, timeout=20):
+    """向 DSH 发一个 JSON 请求。
+
+    timeout 默认 20 秒；投递给 DSH 的消息要等它把知识库检索完，首轮冷启动
+    可能要一两分钟（本地 embedding 模型加载 + 侧车重建），所以那条路要传大超时。
+    网络层面的失败（超时、连接不上）带 "_可重试" 标记，交给调用方决定要不要再试。
+    """
     url = DSH + path
     data = None
     headers = {"content-type": "application/json"}
@@ -237,12 +243,14 @@ def http_json(path, payload=None, method=None):
         method = method or "POST"
     req = urllib.request.Request(url, data=data, headers=headers, method=method or "GET")
     try:
-        with urllib.request.urlopen(req, timeout=20) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as e:
-        return {"ok": False, "说": "HTTP %s" % e.code}
+        # HTTP 状态码说明 DSH 收到了，只是没答应 —— 重试没用（除非是 5xx）。
+        可重试 = e.code >= 500
+        return {"ok": False, "说": "HTTP %s" % e.code, "_可重试": 可重试}
     except Exception as e:
-        return {"ok": False, "说": str(e)}
+        return {"ok": False, "说": str(e), "_可重试": True}
 
 
 # ---------- 上游补丁：WAL 合并后的页数写错 ----------
@@ -2507,6 +2515,34 @@ def main():
         new, n = re.subn(r"（发来(?:一)?(?:张|个)?(?:图片|表情包)）", lambda _m: 前缀, content, count=1)
         return new if n else (前缀 + "\n" + content)
 
+    # 投给 DSH 要等它检索完知识库，冷启动可能一两分钟，所以给足时间。
+    # 300 秒够用：实测首轮最慢约 140 秒，之后每条都在 5 秒内。
+    投递超时 = 300
+    # 失败重试：网络抖动/DSH 正在启动时不该把这条消息直接丢掉。
+    # 只重试「网络层面的失败」（带 _可重试），DSH 明确拒收（白名单、白名单为空等）不重试。
+    投递重试次数 = 3
+    投递重试间隔 = 5
+
+    def _投给DSH(内容, 摘要, 状态):
+        """后台线程里把一条微信消息投给 DSH，投不进去就再试几次。"""
+        for 次 in range(1, 投递重试次数 + 1):
+            try:
+                r = http_json("/dsh-wechat-bridge/receive", 内容, timeout=投递超时)
+            except Exception as e:
+                r = {"ok": False, "说": str(e), "_可重试": True}
+            if r.get("ok"):
+                log("→ DSH（at=%s，图=%d）：%s ｜ %s ｜ raw=%s" % (
+                    状态.get("at"), 状态.get("图"), 摘要, 内容.get("text", "")[:40], 状态.get("raw")))
+                return True
+            原因 = r.get("说")
+            if not r.get("_可重试") or 次 >= 投递重试次数:
+                log("⚠ DSH 没收下：%s ｜ %s" % (原因, 摘要))
+                return False
+            log("⚠ 投给 DSH 失败（第 %d/%d 次）：%s ｜ %s —— %d 秒后再试" % (
+                次, 投递重试次数, 原因, 摘要, 投递重试间隔))
+            time.sleep(投递重试间隔)
+        return False
+
     def on_message(msg, listener):
         try:
             username = msg.get("username") or ""
@@ -2636,7 +2672,10 @@ def main():
 
             LAST_CHAT["chat"] = chat
             LAST_CHAT["ts"] = time.time()
-            r = http_json("/dsh-wechat-bridge/receive", {
+            # 投递 DSH 会等它把知识库检索完，首轮冷启动可能要一两分钟。
+            # 这段绝不能占着监听线程 —— 否则后面几条消息都读不到。
+            # 丢在后台线程里慢慢等，失败了自己重试。
+            投递内容 = {
                 "text": content,
                 "question": 原话,   # 不含群上下文和 @ 提示的原始提问
                 "chat": chat,
@@ -2649,12 +2688,12 @@ def main():
                 "atMe": True if not is_group else at_me,
                 "图片": 图片路径,
                 "图片类型": 图片类型,
-            })
-            if r.get("ok"):
-                log("→ DSH（at=%s，图=%d）：%s ｜ %s ｜ raw=%s" % (
-                    at_me, len(图片路径), chat, content[:40], raw[:80]))
-            else:
-                log("⚠ DSH 没收下：%s ｜ %s" % (r.get("说"), content[:40]))
+            }
+            投递摘要 = "%s ｜ %s" % (chat, content[:40])
+            投递状态 = {"at": at_me, "图": len(图片路径), "raw": raw[:80]}
+            threading.Thread(
+                target=_投给DSH, args=(投递内容, 投递摘要, 投递状态), daemon=True
+            ).start()
         except Exception:
             log("处理消息出错：", traceback.format_exc(limit=2))
 
