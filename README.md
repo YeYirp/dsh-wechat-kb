@@ -4,7 +4,7 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 源码版本 | 1.1.6 |
+| 源码版本 | 1.1.9 |
 | 许可 | MIT |
 | 宿主 | DSH（cordis bundle，条目 id `dsh-wechat-kb`） |
 | 来源 | 由两个上游插件合并，功能实现基本沿用 |
@@ -21,15 +21,22 @@
 ## 安装
 
 ```bash
-# 安装 v1.1.7
-dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git#v1.1.7
+# 安装 v1.1.9
+dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git#v1.1.9
 
 # 或在仓库根目录重新打包后安装
 npm pack
-dsh plugin install ./dsh-wechat-kb-1.1.7.tgz
+dsh plugin install ./dsh-wechat-kb-1.1.9.tgz
 ```
 
-未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。v1.1.8 的市场清单指向 `v1.1.8`，安装包为 `tarballs/dsh-wechat-kb-1.1.8.tgz`。历史安装包保留供回滚。
+未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。v1.1.9 的市场清单指向 `v1.1.9`，安装包为 `tarballs/dsh-wechat-kb-1.1.9.tgz`。历史安装包保留供回滚。
+
+## 1.1.9 更新
+
+- **预览原件**：上传到知识库的 PDF、图片等会保留原件；资料详情里出现「预览原件」链接。微信回答实际用到带原件的证据时，会在末尾单列「预览原件：」并附链接——只列实际采用、链接去重，不编造、不补造。
+- **上传文件夹**：知识库工具栏新增「上传文件夹」，可一次导入整个目录（按相对路径显示失败文件）；HTTP 413 会明确提示文件大小与替代做法。
+- **导入后生成检索缓存**：批量上传完成后自动触发一次检索缓存构建，失败时提示后续查询会自动修复。
+- 修正上传中状态文案与按钮标题，失败数量按「失败 N/共 M 份」展示。
 
 ## 1.1.8 更新
 
