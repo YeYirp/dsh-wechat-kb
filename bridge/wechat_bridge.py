@@ -360,19 +360,15 @@ def main():
         from wechatauto import WeChatDB, WeChatGUI
         from wechatauto.db import Listener
 
-        # 拟人节流：默认 natural 档是「120 秒最多 6 次写」，撞上就冷却 60 秒左右。
-        # 我这边一次回复要发好几段，很容易撞线 —— 撞线时消息发不出去，
-        # 上层会以为失败再重试，重试又撞线，就出现了「卡住」「重复」。
-        # 调到 fast 档（120 秒 20 次），保留节奏，但不会把正常聊天卡死。
+        # 不需要限流：关闭写动作节流（gate 里 gap==0 且 burst==0 时直接返回 0），
+        # 同时不再打印节奏档位日志。wechatauto 其余拟人行为（光标曲线、键入
+        # 抖动等）保持不变。
         try:
             from wechatauto import rhythm as _rhythm
 
-            _rhythm.set_profile('fast')
-            _rhythm.configure(burst=30)   # 120 秒内 30 次，别再把正常回复卡住
-            _p = _rhythm.profile()
-            log("发送节流档位：", _p.name, "（%d 秒内 %d 次）" % (int(_p.window), _p.burst))
-        except Exception as _e:
-            log("节流档位调整失败（不影响用）：", repr(_e))
+            _rhythm.configure(gap=(0.0, 0.0), burst=0)
+        except Exception:
+            pass
     except Exception as e:
         log("✗ import wechatauto 失败：", repr(e))
         log("  依赖没装好 —— 回 DSH 设置页点「装依赖」")
