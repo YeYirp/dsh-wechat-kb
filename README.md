@@ -6,7 +6,7 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 源码版本 | 1.2.1 |
+| 源码版本 | 1.2.2 |
 | 许可 | MIT |
 | 宿主 | DSH（cordis bundle，条目 id `dsh-wechat-kb`） |
 | 来源 | 由两个上游插件合并，功能实现基本沿用 |
@@ -25,22 +25,28 @@
 ## 安装
 
 ```bash
-# 安装 v1.2.1
-dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git#v1.2.1
+# 安装 v1.2.2
+dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git#v1.2.2
 
 # 或在仓库根目录重新打包后安装
 npm pack
-dsh plugin install ./dsh-wechat-kb-1.2.1.tgz
+dsh plugin install ./dsh-wechat-kb-1.2.2.tgz
 ```
 
-未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。v1.2.1 的市场清单指向 `v1.2.1`，安装包为 `tarballs/dsh-wechat-kb-1.2.1.tgz`。历史安装包保留供回滚。
+未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。v1.2.2 的市场清单指向 `v1.2.2`，安装包为 `tarballs/dsh-wechat-kb-1.2.2.tgz`。历史安装包保留供回滚。
 
-## 版本更新历史（v1.0.0 – v1.2.1）
+## 版本更新历史（v1.0.0 – v1.2.2）
 
 <details>
 <summary>点击展开 / 收起全部版本更新</summary>
 
 分组规则：只有 `package.json` 里版本号发生变化的那次提交才单独成节；版本号没变的提交，连同它的说明一起并入所在的那一版。仓库没有 v1.0.3，1.0.2 之后直接到 1.0.4。
+
+### v1.2.2
+- **命中资料图随回答发到微信**：新增设置项「命中图发微信」（默认开）。命中资料带图时，图除了给模型看，也随回答一起发到微信；关掉就回到旧行为（只给模型看、不发微信）。
+- **图没落地也能发原图**：导入时没把图落到 `uploads/images` 的资料（例如走精确解析的 PDF），出站时从知识库留存的原件里直接取出文件内嵌的图片发出去——PDF 解内嵌图，Word / Excel / PPT 从 zip 的 media 目录取。**纯本地解析，不调用 OCR、不联网，不产生费用。**
+- 发的是文件里嵌的那张图本身（界面截图、示意图），不是整页截图；图标大小的装饰图自动跳过，同一张图按内容去重，单张超过 5MB 不发。
+- 提取结果缓存在 `uploads/images`，同一份资料第二次命中不重复解析。
 
 ### v1.2.1
 - 新增「开场白（可选）」设置：可自定义每条微信回复前固定加的开场白，留空即不加；支持直接粘贴 emoji 与换行，默认沿用原来的双语开场。网络波动提示也跟随当前开场白。
