@@ -1,3 +1,5 @@
+<div align="center">
+
 # dsh-wechat-kb · 微信知识库问答
 
 **一个 DSH 插件，把「微信桥接」和「本地知识库」放进同一个设置页。** 在 DSH 里收发微信消息；把 Word / Excel / PDF / 图片 / 音频导入本地知识库，提问时带检索证据回答。
@@ -10,6 +12,8 @@
 | 来源 | 由两个上游插件合并，功能实现基本沿用 |
 
 ![知识库概览](docs/images/knowledge-library-overview.png)
+
+</div>
 
 ## 能做什么
 
@@ -220,7 +224,7 @@ dsh plugin install ./dsh-wechat-kb-1.2.1.tgz
 
 两边 README 原文在 `docs/wechat-bridge-README.md` 和 `docs/project-knowledge-review-README.md`，更新日志在 `docs/wechat-bridge-CHANGELOG.md`，截图在 `docs/images/`。上游文档是功能细节最准确的说明书，本 README 只讲合并后哪里不一样。
 
-## MIT
+## LICENSE
 
 本包及其包含的两个上游组件均按 MIT 许可证发布，完整条款见仓库 `LICENSE`。MIT 允许使用、复制、修改、合并、发布、分发、再许可和销售，条件是保留版权与许可声明；软件按「原样」提供，不作任何担保。
 - 合并包不对上游功能主张著作权
