@@ -1315,9 +1315,9 @@ def main():
             return False
         time.sleep(0.2)
         gui._input.key(0x56, ctrl=True)   # VK_V
-        time.sleep(0.8)
+        time.sleep(0.6)
         gui._input.key(0x0D)              # VK_RETURN
-        time.sleep(0.7)
+        time.sleep(0.45)
         return True
 
     def _uia_has_draft(edit, wait=2.5):
@@ -1347,7 +1347,35 @@ def main():
         except Exception:
             edit = None
         if edit is None:
-            return False
+            # 没有 UIA（微信窗口不在前台时常见）：真键盘粘贴 + 像素草稿检测
+            try:
+                box = gui.get_input_box()
+            except Exception:
+                box = None
+            if not box:
+                return False
+            try:
+                if not gui.copy_files_to_clipboard(list(paths)):
+                    return False
+                time.sleep(0.2)
+                gui.focus_input(box)
+                time.sleep(0.15)
+                gui._input.key(0x41, ctrl=True)
+                gui._input.key(0x08)
+                gui._input.key(0x56, ctrl=True)
+                time.sleep(0.8)
+                detect = getattr(gui, "_input_box_has_color_draft", None)
+                if not callable(detect):
+                    return False
+                if not detect(box, wait=3.0):
+                    log("⚠ 附件粘贴没进草稿（这版微信可能不吃 CF_HDROP），退回逐张粘贴")
+                    return False
+                gui._input.key(0x0D)
+                time.sleep(0.4)
+                return True
+            except Exception as e:
+                log("⚠ 附件键盘粘贴失败：", repr(e))
+                return False
         try:
             if not gui.copy_files_to_clipboard(list(paths)):
                 return False
@@ -2097,14 +2125,14 @@ def main():
                             if _last_image_ts(chat) > 前图时 + 0.5:
                                 真发了 = True
                                 break
-                            time.sleep(0.35 if 第 < 6 else 1.5)
+                            time.sleep(0.25 if 第 < 6 else 1.2)
                         if 真发了:
                             if ok_img:
                                 log("🖼 已发图（%s）：%s" % (chat, os.path.basename(p)))
                             else:
                                 log("🖼 已发图（%s，接口说失败但库里查到了）：%s" % (chat, os.path.basename(p)))
                             发了 = True
-                            time.sleep(0.4)
+                            time.sleep(0.15)
                         else:
                             # 第一次多半是窗口被抢/被挡 —— 重建窗口再来一次，别直接把图丢掉
                             log("✗ 发图失败，重建窗口重试一次：%s" % p)
