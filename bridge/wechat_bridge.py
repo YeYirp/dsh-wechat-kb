@@ -1320,6 +1320,82 @@ def main():
         time.sleep(0.7)
         return True
 
+    def _uia_has_draft(edit, wait=2.5):
+        """轮询输入框 Value 里是否出现附件草稿标记 U+FFFC。读不到 Value 就当成功，不误拦。"""
+        deadline = time.time() + wait
+        while time.time() < deadline:
+            try:
+                val = edit.GetValuePattern().Value
+                if val and "\ufffc" in val:
+                    return True
+            except Exception:
+                return True
+            time.sleep(0.15)
+        return False
+
+    def _uia_paste_attachments(gui, paths, chat):
+        """把多张图一次性写进剪贴板 → UIA Ctrl+V → 草稿出现 → 回车。
+
+        微信 4.x 只吃 UIA 控件级投递的粘贴（真键盘 Ctrl+V 不落控件，CF_HDROP 路线草稿是空的）；
+        走这条路一次粘贴可以带多张图，比逐张转 BMP 快得多。
+        返回 True 表示已提交发送；False 表示这条路不可用/没贴上，调用方退回逐张 DIB。
+        """
+        if not hasattr(gui, "copy_files_to_clipboard"):
+            return False
+        try:
+            edit = gui._uia_edit_control() if hasattr(gui, "_uia_edit_control") else None
+        except Exception:
+            edit = None
+        if edit is None:
+            return False
+        try:
+            if not gui.copy_files_to_clipboard(list(paths)):
+                return False
+            time.sleep(0.2)
+            edit.SetFocus()
+            edit.SendKeys("{Ctrl}a{Delete}", waitTime=0.1)
+        except Exception as e:
+            log("⚠ 附件粘贴准备失败：", repr(e))
+            return False
+        for 第 in range(3):
+            try:
+                edit.SendKeys("{Ctrl}v", waitTime=0.1)
+            except Exception as e:
+                log("⚠ 附件粘贴失败：", repr(e))
+                return False
+            if _uia_has_draft(edit, 2.5):
+                break
+        else:
+            log("⚠ 附件粘贴没进草稿（这版微信可能不吃 CF_HDROP），退回逐张粘贴")
+            return False
+        try:
+            edit.SendKeys("{Enter}", waitTime=0.1)
+        except Exception as e:
+            log("⚠ 附件回车失败：", repr(e))
+            return False
+        return True
+
+    def _images_since(chat, since):
+        """从聊天里数一下 since 之后出现的图片消息条数。"""
+        try:
+            u = _chat_username(chat)
+            n = 0
+            for m in db.get_messages(u, limit=30) or []:
+                if m.get("type") == "图片" and float(m.get("create_time") or 0) >= since - 2:
+                    n += 1
+            return n
+        except Exception:
+            return 0
+
+    def _等图片(chat, since, 要, 超时=12.0):
+        """等数据库里出现「要」张新图片；返回实际确认到的张数。"""
+        end = time.time() + 超时
+        got = 0
+        while True:
+            got = _images_since(chat, since)
+            if got >= 要 or time.time() >= end:
+                return got
+            time.sleep(0.25)
     def _last_image_ts(chat):
         """聊天里最新一张图片消息的时间戳；没有就是 0。用来判断“刚才那张到底发出去没有”。"""
         try:
@@ -1956,8 +2032,7 @@ def main():
                         del recently_sent[:-100]
                     log("✅ 已发到微信（%s）：%s" % (chat, text[:40]))
                     发了 = True
-
-                临时图 = []
+                临时图 = []
 
                 def 取图(p):
                     q = _localize_image(p)
@@ -1965,16 +2040,20 @@ def main():
                         临时图.append(q)
                     return q
 
+                图们 = []
                 for p in images:
-                    p = 取图(p)
-                    if not p:
+                    q = 取图(p)
+                    if not q:
                         log("⚠ 图拿不到，跳过")
                         continue
+                    图们.append(q)
+
+                if 图们:
                     # 发完文字窗口可能被挡/失焦 —— 发图前把会话和窗口都摆正。
                     # 但刚才要是已经发过文字，窗口和会话都还在这条上，再走全套恢复会白顿一秒多。
                     try:
                         if text:
-                            time.sleep(0.25)
+                            time.sleep(0.2)
                         else:
                             _ensure_wechat_ready(前台=True)
                             time.sleep(0.2)
@@ -1982,54 +2061,75 @@ def main():
                             time.sleep(0.4)
                     except Exception as e:
                         log("⚠ 发图前准备窗口失败（继续试）：", repr(e))
-                    t0 = time.time()
+
+                    待发 = list(图们)
                     前图时 = _last_image_ts(chat)
-                    try:
-                        ok_img = _send_image_dib(gui, p, chat)
-                    except Exception as e:
-                        log("✗ 发图异常：", repr(e))
-                        ok_img = False
-                    # 接口返回不可靠（点击被挡掉时它说失败，其实剪贴板粘贴已经发出去了）——
-                    # 一律以数据库里有没有新图片为准。前两秒快速查，别让确认本身拖慢下一条。
-                    真发了 = False
-                    for 第 in range(14):
-                        if _last_image_ts(chat) > 前图时 + 0.5:
-                            真发了 = True
-                            break
-                        time.sleep(0.35 if 第 < 6 else 1.5)
-                    if 真发了:
-                        if ok_img:
-                            log("🖼 已发图（%s）：%s" % (chat, os.path.basename(p)))
+                    # 先把所有图一次性写进剪贴板粘进去（快，且一次粘贴多张）
+                    if _uia_paste_attachments(gui, 待发, chat):
+                        确认 = _等图片(chat, 前图时, len(待发), 15.0)
+                        if 0 < 确认 < len(待发):
+                            # 微信上传多图有先后，别急着补发，再等一会儿重数一遍
+                            确认 = max(确认, _等图片(chat, 前图时, len(待发), 6.0))
+                        if 确认 >= len(待发):
+                            for p in 待发:
+                                log("🖼 已发图（%s）：%s" % (chat, os.path.basename(p)))
+                            发了 = True
+                            待发 = []
+                        elif 确认 > 0:
+                            log("⚠ 批量粘贴只确认到 %d/%d 张，剩下的逐张补发" % (确认, len(待发)))
+                            待发 = 待发[确认:]
                         else:
-                            log("🖼 已发图（%s，接口说失败但库里查到了）：%s" % (chat, os.path.basename(p)))
-                        发了 = True
-                        time.sleep(0.4)
-                    else:
-                        # 第一次多半是窗口被抢/被挡 —— 重建窗口再来一次，别直接把图丢掉
-                        log("✗ 发图失败，重建窗口重试一次：%s" % p)
-                        gui_box["gui"] = None
+                            log("⚠ 批量粘贴没确认到图，逐张补发")
+
+                    for p in 待发:
+                        # 单张路线：CF_DIB 位图粘贴（兼容不吃 CF_HDROP 的微信版本）
+                        t0 = time.time()
+                        前图时 = _last_image_ts(chat)
                         try:
-                            _ensure_wechat_ready(前台=True)
-                            time.sleep(0.5)
-                            gui2 = get_gui()
-                            gui2.open_chat(chat)
-                            time.sleep(0.5)
-                            前图时2 = _last_image_ts(chat)
-                            _send_image_dib(gui2, p, chat)
-                            for 第 in range(12):
-                                if _last_image_ts(chat) > 前图时2 + 0.5:
-                                    真发了 = True
-                                    break
-                                time.sleep(1.0)
+                            ok_img = _send_image_dib(gui, p, chat)
                         except Exception as e:
-                            log("重试发图异常：", repr(e))
+                            log("✗ 发图异常：", repr(e))
+                            ok_img = False
+                        # 接口返回不可靠（点击被挡掉时它说失败，其实剪贴板粘贴已经发出去了）——
+                        # 一律以数据库里有没有新图片为准。前两秒快速查，别让确认本身拖慢下一条。
+                        真发了 = False
+                        for 第 in range(14):
+                            if _last_image_ts(chat) > 前图时 + 0.5:
+                                真发了 = True
+                                break
+                            time.sleep(0.35 if 第 < 6 else 1.5)
                         if 真发了:
-                            log("🖼 重试后已发图（%s）：%s" % (chat, os.path.basename(p)))
+                            if ok_img:
+                                log("🖼 已发图（%s）：%s" % (chat, os.path.basename(p)))
+                            else:
+                                log("🖼 已发图（%s，接口说失败但库里查到了）：%s" % (chat, os.path.basename(p)))
                             发了 = True
                             time.sleep(0.4)
                         else:
-                            log("✗ 发图彻底失败（库里还是没有新图）：%s" % p)
-
+                            # 第一次多半是窗口被抢/被挡 —— 重建窗口再来一次，别直接把图丢掉
+                            log("✗ 发图失败，重建窗口重试一次：%s" % p)
+                            gui_box["gui"] = None
+                            try:
+                                _ensure_wechat_ready(前台=True)
+                                time.sleep(0.5)
+                                gui2 = get_gui()
+                                gui2.open_chat(chat)
+                                time.sleep(0.5)
+                                前图时2 = _last_image_ts(chat)
+                                _send_image_dib(gui2, p, chat)
+                                for 第 in range(12):
+                                    if _last_image_ts(chat) > 前图时2 + 0.5:
+                                        真发了 = True
+                                        break
+                                    time.sleep(1.0)
+                            except Exception as e:
+                                log("重试发图异常：", repr(e))
+                            if 真发了:
+                                log("🖼 重试后已发图（%s）：%s" % (chat, os.path.basename(p)))
+                                发了 = True
+                                time.sleep(0.4)
+                            else:
+                                log("✗ 发图彻底失败（库里还是没有新图）：%s" % p)
                 for t in 临时图:
                     try:
                         os.unlink(t)
