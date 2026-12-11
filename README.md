@@ -2,11 +2,11 @@
 
 # dsh-wechat-kb · 微信知识库问答
 
-**一个 DSH 插件，把「微信桥接」和「本地知识库」放进同一个设置页。** 在 DSH 里收发微信消息；把 Word / Excel / PDF / 图片 / 音频导入本地知识库，提问时带检索证据回答。
+**一个 DSH 插件，把「微信桥接」和「本地知识库」放进同一个设置页。** 在 DSH 里收发微信消息；把 Word / Excel / PDF / 图片导入本地知识库，提问时带检索证据回答。
 
 | 项目 | 状态 |
 | --- | --- |
-| 源码版本 | 1.2.2 |
+| 源码版本 | 1.2.4 |
 | 许可 | MIT |
 | 宿主 | DSH（cordis bundle，条目 id `dsh-wechat-kb`） |
 | 来源 | 由两个上游插件合并，功能实现基本沿用 |
@@ -18,22 +18,22 @@
 ## 能做什么
 
 - **微信 ↔ DSH**：读本机微信数据库收消息，UI 自动化把回复真发回去；可把每个聊天绑到独立会话，设主人、入站白名单与屏蔽名单。
-- **本地知识库**：导入 Word / Excel / PDF / 图片 / 音频；PDF 自动抽图并 OCR、音频转写、关键词检索、复习提示词；资料与检索索引全部存本地 JSON 文件，不要数据库、向量模型或额外 Key。**图片 OCR 属于可选外部服务**：默认优先走 MinerU 官方 API（会把图片临时上传到 mineru.net），可在设置页关闭后只用本机 / 内网 OCR。
+- **本地知识库**：导入 Word / Excel / PDF / 图片；PDF 自动抽图并 OCR、关键词检索、复习提示词；资料与检索索引全部存本地 JSON 文件，不要数据库、向量模型或额外 Key。**图片 OCR 属于可选外部服务**：默认优先走 MinerU 官方 API（会把图片临时上传到 mineru.net），可在设置页关闭后只用本机 / 内网 OCR。
 - **一个设置页**：上半「微信」、下半「知识复习」；左侧栏「微信知识库问答」一键打开这一页，知识库覆盖视图的入口在页面右上角。
 - **回答有据可查**：微信来问时先检索本地证据再作答；「严格 / 参考」两种回答策略可在设置里切换，严格策略只陈述资料支持的结论、不输出文件名与引用。
 
 ## 安装
 
 ```bash
-# 安装 v1.2.2
-dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git#v1.2.2
+# 安装 v1.2.4
+dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git#v1.2.4
 
 # 或在仓库根目录重新打包后安装
 npm pack
-dsh plugin install ./dsh-wechat-kb-1.2.2.tgz
+dsh plugin install ./dsh-wechat-kb-1.2.4.tgz
 ```
 
-未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。v1.2.2 的市场清单指向 `v1.2.2`，安装包为 `tarballs/dsh-wechat-kb-1.2.2.tgz`。历史安装包保留供回滚。
+未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。v1.2.4 的市场清单指向 `v1.2.4`，安装包为 `tarballs/dsh-wechat-kb-1.2.4.tgz`。历史安装包保留供回滚。
 
 ## 版本更新历史（v1.0.0 – v1.2.2）
 
@@ -226,7 +226,7 @@ dsh plugin install ./dsh-wechat-kb-1.2.2.tgz
 | 来源插件 | 版本 | 作者 / 仓库 | 本包保留的内容 |
 | --- | --- | --- | --- |
 | `dsh-wechat-bridge` | 1.4.0 | thawline / [dsh-wechat-bridge](https://github.com/thawline/dsh-wechat-bridge) | 微信本地库收消息、UI 自动化发消息、`/dsh-wechat-bridge/*` 路由、`wechat_send` / `wechat_status` 工具、Python 桥接与运行环境管理、「微信」设置段 |
-| `dsh-project-knowledge-review` | 0.5.0 | HeWhenJay / [dsh-project-knowledge-review](https://github.com/HeWhenJay/dsh-project-knowledge-review) | 本地知识库：导入、图片 OCR、音频转写、检索、复习提示词；`project_knowledge_*` 七个工具；`/api/project-knowledge-review/*` 路由；「知识复习」设置段 |
+| `dsh-project-knowledge-review` | 0.5.0 | HeWhenJay / [dsh-project-knowledge-review](https://github.com/HeWhenJay/dsh-project-knowledge-review) | 本地知识库：导入、图片 OCR、检索、复习提示词；`project_knowledge_*` 六个工具；`/api/project-knowledge-review/*` 路由；「知识复习」设置段 |
 
 两边 README 原文在 `docs/wechat-bridge-README.md` 和 `docs/project-knowledge-review-README.md`，更新日志在 `docs/wechat-bridge-CHANGELOG.md`，截图在 `docs/images/`。上游文档是功能细节最准确的说明书，本 README 只讲合并后哪里不一样。
 

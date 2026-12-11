@@ -16,10 +16,6 @@ export interface KnowledgeSettingsView {
     ocrBaseUrl: string;
     ocrModel: string;
     ocrApiKeyEnv: string;
-    asrEnabled: boolean;
-    asrBaseUrl: string;
-    asrModel: string;
-    asrApiKeyEnv: string;
 }
 export interface SettingsEnvelope {
     ok: boolean;

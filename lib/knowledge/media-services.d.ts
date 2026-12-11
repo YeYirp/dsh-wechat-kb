@@ -16,7 +16,3 @@ export interface MediaServiceConfig {
 export declare function recognizeImageUrl(config: MediaServiceConfig, imageUrl: string): Promise<string>;
 /** 直接识别本地图片字节，供本地文件导入和设置页上传复用。 */
 export declare function recognizeImageBytes(config: MediaServiceConfig, bytes: Uint8Array, contentType?: string, fileName?: string): Promise<string>;
-/** 使用 OpenAI 兼容 audio/transcriptions 接口转写可直接下载的音频 URL。 */
-export declare function transcribeAudioUrl(config: MediaServiceConfig, audioUrl: string): Promise<string>;
-/** 直接转写本地音频字节，供本地文件导入和设置页上传复用。 */
-export declare function transcribeAudioBytes(config: MediaServiceConfig, bytes: Uint8Array, contentType?: string, filename?: string): Promise<string>;

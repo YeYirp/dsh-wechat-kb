@@ -2,19 +2,19 @@
 
 一个面向中文 DSH 用户的独立本地知识复习插件。
 
-它把文字资料、OCR 图片文字和 ASR 音频转写保存到 DSH 用户目录，在回答知识问题前先检索本地 evidence；严格模式下没有足够证据就明确拒答。插件不需要数据库、向量模型、账号登录或项目 Token，也不会连接、安装或识别任何外部项目。
+它把文字资料和 OCR 图片文字保存到 DSH 用户目录，在回答知识问题前先检索本地 evidence；严格模式下没有足够证据就明确拒答。插件不需要数据库、向量模型、账号登录或项目 Token，也不会连接、安装或识别任何外部项目。
 
 ## 主要能力
 
 - 零配置本地资料库：首次使用时自动创建 v2 存储。
-- 一键导入文件：Word（.docx）、Excel（.xlsx）、PowerPoint（.pptx）、PDF、图片、音频和常见文本文件直接在本地解析入库；支持多文件、目录和知识库页面拖拽上传。
+- 一键导入文件：Word（.docx）、Excel（.xlsx）、PowerPoint（.pptx）、PDF、图片和常见文本文件直接在本地解析入库；支持多文件、目录和知识库页面拖拽上传。
 - Evidence-first 问答：先检索，再根据 evidence 回答；严格模式证据不足即拒答。
 - 当前 DSH 模型作答：插件只提供检索 evidence 和系统约束，最终答案仍由当前会话模型生成。
-- Markdown 摘要：文字、OCR、ASR 入库后立即生成 Markdown 自动提要；自动过滤导入元数据、RAG 模板和纯时间戳，也可用当前 DSH 模型回写更好的 Markdown 摘要。
+- Markdown 摘要：文字、OCR 入库后立即生成 Markdown 自动提要；自动过滤导入元数据、RAG 模板和纯时间戳，也可用当前 DSH 模型回写更好的 Markdown 摘要。
 - 两级分类：插件自动生成系统初分类，用户可在知识库页面建立并调整自己的二次分类。
 - 一级知识库页面：侧栏点击“知识库”进入独立工作区，可查看详细摘要和详细原始内容。
 - 安全 Markdown 预览：摘要与原始内容都支持渲染视图和 Markdown 源码视图；不执行 HTML 或脚本。
-- 可选 OCR / ASR：默认关闭，只有用户显式开启并配置 DSH 凭据后才访问对应服务。
+- 可选 OCR：默认关闭，只有用户显式开启并配置 DSH 凭据后才访问对应服务。
 - 大库友好：轻量 JSONL 索引、单文档原文文件、游标分页和按需原文读取。
 - 键盘友好：阅读标签支持方向键切换，抽屉支持 Escape 关闭与焦点返回，并遵循“减少动态效果”偏好。
 - v1 自动迁移：旧版整库 JSON 会迁移到 v2，并保留不可覆盖的原始备份。
@@ -39,7 +39,6 @@ dsh plugin --profile web add dsh-project-knowledge-review
 回答策略：reference
 资料库：~/.dsh/project-knowledge-review/knowledge.json
 OCR：关闭
-ASR：关闭
 ```
 
 ### 第 2 步：添加第一份资料
@@ -65,7 +64,7 @@ RAG 在生成回答前先检索资料库。严格模式只依据证据回答，�
 
 ### 第 2 步（可选）：直接上传文件
 
-打开侧栏“知识库”，点击右上角“上传资料”，可以一次选择多个 Word、Excel、PPT、PDF、图片、音频或文本文件；也可以把文件直接拖进知识库窗口。文件在 DSH 本机解析，入库后立即生成摘要和分类。
+打开侧栏“知识库”，点击右上角“上传资料”，可以一次选择多个 Word、Excel、PPT、PDF、图片或文本文件；也可以把文件直接拖进知识库窗口。文件在 DSH 本机解析，入库后立即生成摘要和分类。
 
 在对话里也可以直接给出路径，例如：
 
@@ -84,7 +83,6 @@ RAG 在生成回答前先检索资料库。严格模式只依据证据回答，�
 | PowerPoint | `.pptx` / `.pptm` |
 | PDF | `.pdf`（文本型；图片型会尝试整页 OCR） |
 | 图片 | `.png` / `.jpg` / `.jpeg` / `.webp` / `.gif` / `.bmp`（需要开启 OCR） |
-| 音频 | `.mp3` / `.m4a` / `.wav` / `.webm` / `.ogg` / `.flac` / `.aac`（需要开启 ASR） |
 | 文本 | `.txt` / `.md` / `.csv` / `.tsv` / `.json` / `.log` / `.xml` / `.html` / `.yaml` / `.ini` |
 
 旧版二进制 `.doc` / `.xls` / `.ppt` 需要先另存为新格式或 PDF。
@@ -182,10 +180,9 @@ RAG 在生成回答前先检索资料库。严格模式只依据证据回答，�
 | `project_knowledge_overview` | 查询数量、标题、来源、存储位置、作用域和共享状态 |
 | `project_knowledge_search` | 检索本地 evidence |
 | `project_knowledge_add_text` | 添加用户提供或确认有权使用的文字资料 |
-| `project_knowledge_import_file` | 直接解析本地 Word / Excel / PPT / PDF / 图片 / 音频 / 文本文件或目录并入库 |
+| `project_knowledge_import_file` | 直接解析本地 Word / Excel / PPT / PDF / 图片 / 文本文件或目录并入库 |
 | `project_knowledge_update_summary` | 用当前 DSH 模型生成的 Markdown 摘要更新一份资料 |
 | `project_knowledge_import_image_ocr` | 对公开图片 URL 执行 OCR 后入库 |
-| `project_knowledge_import_audio_asr` | 对公开直链音频执行 ASR 后入库 |
 
 工具名为了保持已有 DSH 会话兼容而保留 `project_knowledge_*` 前缀；这不表示插件会连接任何外部项目。
 
@@ -221,9 +218,9 @@ v2 的设计目标：
 - 升级插件后旧库原地可用：索引和缓存按版本号自动重建，原文不动，不需要重新导入。
   细节见下面的「升级插件不需要重新导入」。
 
-## OCR 与 ASR
+## OCR
 
-OCR / ASR 默认关闭。启用步骤：
+OCR 默认关闭。启用步骤：
 
 1. 打开“设置 → 知识复习”。
 2. 开启对应服务。
@@ -232,11 +229,11 @@ OCR / ASR 默认关闭。启用步骤：
 
 安全边界：
 
-- 图片和音频既可以来自公开 HTTP(S) URL，也可以来自本地上传或本地路径。
-- 本机文件默认只在 DSH 本机解析和保存；只有开启 OCR / ASR 时，图片或音频才会发送给设置中配置的模型服务。
+- 图片既可以来自公开 HTTP(S) URL，也可以来自本地上传或本地路径。
+- 本机文件默认只在 DSH 本机解析和保存；只有开启 OCR 时，图片才会发送给设置中配置的模型服务。
 - 拒绝 URL 用户信息、非 HTTP(S) 协议、本机地址和私有网络地址。
 - API Key 不写入插件设置 JSON，也不会回显。
-- 插件不自动处理视频网页分享页；请提供字幕文字或公开音频直链。
+- 插件不自动处理视频网页分享页；请提供字幕文字。
 
 PDF 文本提取使用随插件安装的 `unpdf`（PDF.js）；不需要额外安装系统软件。
 
@@ -394,15 +391,11 @@ BM25 的 IDF 和长度归一都跟「库里有多少篇、平均多长」绑在�
 | `projectName` | `我的知识库` | 用户可见名称；仅是命名，不是外部项目 |
 | `evidenceCount` | `3` | 每次问答最多交给模型的资料条数（1–10） |
 | `evidenceMaxChars` | `320` | 每条证据按条款/句子边界截取的最大字数（80–1200） |
-| `requestTimeoutMs` | `120000` | OCR / ASR 请求超时 |
+| `requestTimeoutMs` | `120000` | OCR 请求超时 |
 | `ocrEnabled` | `false` | 是否启用 OCR |
 | `ocrBaseUrl` | DashScope OpenAI 兼容地址 | OCR 服务地址 |
 | `ocrModel` | `qwen-vl-ocr` | OCR 模型 |
 | `ocrApiKeyEnv` | `DSH_KNOWLEDGE_OCR_API_KEY` | DSH 凭据引用名 |
-| `asrEnabled` | `false` | 是否启用 ASR |
-| `asrBaseUrl` | OpenAI API 地址 | ASR 服务地址 |
-| `asrModel` | `whisper-1` | ASR 模型 |
-| `asrApiKeyEnv` | `DSH_KNOWLEDGE_ASR_API_KEY` | DSH 凭据引用名 |
 
 ## 隐私与发布边界
 

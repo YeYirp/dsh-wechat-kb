@@ -16,7 +16,3 @@
         ocrBaseUrl: http://127.0.0.1:8326/v1
         ocrModel: deepseek-official/deepseek-flash
         ocrApiKeyEnv: DSH_KNOWLEDGE_OCR_API_KEY
-        asrEnabled: false
-        asrBaseUrl: https://api.openai.com/v1
-        asrModel: whisper-1
-        asrApiKeyEnv: DSH_KNOWLEDGE_ASR_API_KEY
