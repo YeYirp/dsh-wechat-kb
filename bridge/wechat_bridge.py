@@ -1653,21 +1653,44 @@ def main():
                         roots.append(c)
                 except Exception:
                     pass
-            候选 = None
-            for r in roots:
-                hit = _find_by(r, lambda c: (c.ControlTypeName == "ListItemControl"
-                                             and (c.Name or "").strip() == member),
-                               max_depth=30)
-                if hit is not None:
-                    候选 = hit
-                    break
+            def _找成员():
+                """在成员弹层里找这个人：先精确，再包含；每次重新枚举弹层窗口。"""
+                rs = [root]
+                for popup in uia._search_popup_hwnds(hwnd, pid):
+                    try:
+                        c = auto.ControlFromHandle(popup)
+                        if c is not None:
+                            rs.append(c)
+                    except Exception:
+                        pass
+                for 判据 in (
+                    lambda c: (c.ControlTypeName == "ListItemControl" and (c.Name or "").strip() == member),
+                    lambda c: (c.ControlTypeName == "ListItemControl" and member in (c.Name or "")),
+                ):
+                    for r in rs:
+                        hit = _find_by(r, 判据, max_depth=30)
+                        if hit is not None:
+                            return hit
+                return None
+
+            候选 = _找成员()
+            # 大群里弹层只列前几条，人不在可见范围内就点不到：
+            # 在 @ 后面逐字输入名字，让微信把候选过滤出来再点。
             if 候选 is None:
-                for r in roots:
-                    hit = _find_by(r, lambda c: (c.ControlTypeName == "ListItemControl"
-                                                 and member in (c.Name or "")),
-                                   max_depth=30)
-                    if hit is not None:
-                        候选 = hit
+                名 = str(member or "").strip()
+                for 长 in range(1, min(len(名), 4) + 1):
+                    try:
+                        e.SendKeys("{Ctrl}a{Delete}", waitTime=0.05)
+                        e.SendKeys("@", waitTime=0.05)
+                        time.sleep(0.6)
+                        uia._paste_into(e, 名[:长], clear=False)
+                        time.sleep(0.8)
+                        候选 = _找成员()
+                    except Exception as exc:  # noqa: BLE001
+                        log("UIA @：输入过滤词失败：%r" % (exc,))
+                        候选 = None
+                    if 候选 is not None:
+                        log("UIA @：输入「%s」过滤后找到了「%s」" % (名[:长], member))
                         break
             if 候选 is None:
                 # 把看到的成员项记下来，下次好排查（名字对不上时一眼能看出弹层长什么样）
