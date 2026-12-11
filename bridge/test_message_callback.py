@@ -1,4 +1,8 @@
-"""Run the actual message callback without WeChat, network, or profile access."""
+"""真跑消息回调（不连微信、不联网、不读配置）。
+
+做法：从 wechat_bridge.py 里用 AST 单独取出 on_message 这个函数，
+配一份最小环境执行它 —— 要验的是「这条消息该不该转进 DSH、转发时带什么」。
+"""
 import ast
 import html
 from pathlib import Path
@@ -36,6 +40,18 @@ class MessageCallbackTests(unittest.TestCase):
             "http_json": self.receive,
             "log": lambda *args: self.logs.append(args),
         }
+        # 投递走后台线程：这里换成同步执行，断言才有确定性。
+        class 同步线程:
+            def __init__(self, target=None, args=(), daemon=None):
+                self.target = target
+                self.args = args
+
+            def start(self):
+                self.target(*self.args)
+
+        self.env["threading"] = SimpleNamespace(Thread=同步线程)
+        self.env["_投给DSH"] = lambda 内容, 摘要, 状态: self.receive("/dsh-wechat-bridge/receive", 内容)
+
         module = ast.Module(body=[callback], type_ignores=[])
         exec(compile(ast.fix_missing_locations(module), str(SOURCE), "exec"), self.env)
 
@@ -50,31 +66,64 @@ class MessageCallbackTests(unittest.TestCase):
         msg.update(extra)
         self.env["on_message"](msg, None)
         self.assertFalse(any("处理消息出错" in str(row) for row in self.logs),
-                         "callback raised instead of forwarding")
+                         "回调抛异常了，没有正常转发")
 
-    def test_private_question_is_forwarded(self):
+    def test_私聊问题原样转进DSH(self):
         self.dispatch()
         self.assertEqual(len(self.sent), 1)
         self.assertEqual(self.sent[0]["question"], "Private question")
         self.assertEqual(self.sent[0]["chatType"], "private")
         self.assertTrue(self.sent[0]["atMe"])
 
-    def test_group_question_excludes_context_and_instruction(self):
+    def test_群聊真点名才转且提问不带上下文(self):
         self.dispatch("@Bot\u2005Group question", "room@chatroom")
         self.assertEqual(len(self.sent), 1)
         self.assertEqual(self.sent[0]["question"], "@Bot\u2005Group question")
         self.assertTrue(self.sent[0]["text"].startswith("Context\n"))
         self.assertEqual(self.sent[0]["chatType"], "group")
 
-    def test_group_without_real_mention_is_ignored(self):
+    def test_群聊里复制粘贴的假点名不理(self):
         self.dispatch("@Bot Group question", "room@chatroom")
         self.assertEqual(self.sent, [])
 
-    def test_private_image_has_question_and_attachment(self):
+    def test_群聊里点名落在句末也算真点名(self):
+        self.dispatch("Group question @Bot", "room@chatroom")
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.sent[0]["chatType"], "group")
+
+    def test_私聊图片带提问和附件路径(self):
         self.dispatch("image payload", type="图片")
         self.assertEqual(len(self.sent), 1)
         self.assertEqual(self.sent[0]["question"], "（发来一张图片）")
         self.assertEqual(self.sent[0]["图片"], ["test-image.png"])
+
+    def test_屏蔽名单里的聊天不转(self):
+        self.env["is_blocked"] = lambda *args: True
+        self.dispatch()
+        self.assertEqual(self.sent, [])
+
+    def test_启动之前的旧消息不转(self):
+        self.env["START_TS"] = 1000
+        self.env["SKIP_OLDER"] = 15
+        self.dispatch()
+        self.assertEqual(self.sent, [])
+
+    def test_自己发的消息不回环(self):
+        self.dispatch(sender_username="self")
+        self.assertEqual(self.sent, [])
+
+    def test_文件传输助手当它不存在(self):
+        self.dispatch(username="filehelper")
+        self.assertEqual(self.sent, [])
+
+    def test_同一条消息去重(self):
+        self.dispatch()
+        self.dispatch()
+        self.assertEqual(len(self.sent), 1)
+
+    def test_不支持的消息类型直接忽略(self):
+        self.dispatch(type="语音")
+        self.assertEqual(self.sent, [])
 
 
 if __name__ == "__main__":

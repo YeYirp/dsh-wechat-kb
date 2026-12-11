@@ -1,14 +1,13 @@
 """WAL 合并后页数写错的回归测试（不连接微信、不启动桥接）。
 
-上游 wechatauto 的 _merge_wal 把 SQLite 头里的「数据库页数」写成了文件大小
-换算出的页数，导致随后的 PRAGMA quick_check 报 never used，整份合并结果被丢弃，
-桥接只能退回「仅主库快照」，读不到 WAL 里最新的消息。
-wechat_bridge._patch_wal_page_count() 在运行时把这个函数换掉。
+上游 wechatauto 的 _merge_wal 把 SQLite 头里的「数据库页数」写成了文件大小换算出的页数，
+随后的 PRAGMA quick_check 会报 never used，整份合并结果被丢弃，桥接只能退回
+「仅主库快照」，读不到 WAL 里最新的消息。wechat_bridge._patch_wal_page_count() 在运行时
+把这个函数换掉。
 
 这里用一个最小桩模块冒充 wechatauto.db（只要 PAGE_SZ、_decrypt_page、WeChatDB），
-补丁代码一个字都不改地跑起来 —— 加密在 _decrypt_page 处就隔离掉了，
-要验的只有「页数怎么写」和「返回几帧」。所以本测试不需要 cryptography、
-不需要 pywin32，也不需要装过微信。
+补丁代码原样跑起来 —— 加密在 _decrypt_page 处就隔离掉了，要验的只有
+「页数怎么写」和「返回几帧」。不需要 cryptography、pywin32，也不需要装过微信。
 """
 import os
 import shutil
@@ -17,6 +16,7 @@ import struct
 import sys
 import tempfile
 import types
+import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -25,7 +25,7 @@ WAL_HDR = 32
 WAL_FRAME = 4120
 
 
-def _装桩():
+def 装桩():
     """在 import wechat_bridge 之前把 wechatauto 换成桩。"""
     wechatauto = types.ModuleType("wechatauto")
     wdb = types.ModuleType("wechatauto.db")
@@ -60,16 +60,11 @@ def quick_check(path):
 
 
 def 造库(work):
-    """造一个真 SQLite 库，再把文件补零撑大，复现「文件页数 >> 逻辑页数」。
-
-    本机实测的微信库就是这样：解密出来 30MB（7680 页），逻辑只有 110 页。
-    """
+    """造一个真 SQLite 库，再把文件补零撑大，复现「文件页数 >> 逻辑页数」。"""
     db = os.path.join(work, "main.db")
     conn = sqlite3.connect(db)
     conn.execute("CREATE TABLE msg(id INTEGER PRIMARY KEY, body TEXT)")
-    conn.executemany(
-        "INSERT INTO msg(body) VALUES (?)", [("old-%d" % i,) for i in range(200)]
-    )
+    conn.executemany("INSERT INTO msg(body) VALUES (?)", [("old-%d" % i,) for i in range(200)])
     conn.commit()
     conn.close()
     with sqlite3.connect(db) as c:
@@ -84,7 +79,7 @@ def 造库(work):
 def 造wal(db):
     """两帧：一帧当世代（覆盖第 2 页），一帧旧世代（salt 不同，必须跳过）。"""
     with open(db, "rb") as f:
-        page2 = f.read(2 * PAGE)[PAGE : 2 * PAGE]
+        page2 = f.read(2 * PAGE)[PAGE:2 * PAGE]
     salt = b"\xaa" * 8
     wal = db + "-wal"
     with open(wal, "wb") as w:
@@ -97,7 +92,7 @@ def 造wal(db):
 
 
 def 上游旧实现(self, dst, wal_path, key, from_frame):
-    """照抄 wechatauto/db.py:1628 的 _merge_wal，只作对照用。"""
+    """照抄上游 _merge_wal 的写法，只作对照用。"""
     out = open(dst, "r+b")
     try:
         max_pgno = 0
@@ -123,7 +118,7 @@ def 上游旧实现(self, dst, wal_path, key, from_frame):
         out.seek(0)
         page1 = out.read(PAGE)
         hdr_pages = struct.unpack(">I", page1[28:32])[0]
-        new_pages = max(hdr_pages, max_pgno, db_pages)  # ← bug 在这行
+        new_pages = max(hdr_pages, max_pgno, db_pages)  # ← 上游的问题在这行
         if new_pages != hdr_pages:
             out.seek(0)
             out.write(page1[:28] + struct.pack(">I", new_pages) + page1[32:])
@@ -133,46 +128,49 @@ def 上游旧实现(self, dst, wal_path, key, from_frame):
     return last
 
 
-def test_wal_页数补丁():
-    wdb, 桩类 = _装桩()
-    from wechat_bridge import _patch_wal_page_count
+class WalPageCountTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.wdb, cls.桩类 = 装桩()
+        from wechat_bridge import _patch_wal_page_count
 
-    work = tempfile.mkdtemp(prefix="walfix-")
-    try:
-        db, 逻辑页数, 文件页数 = 造库(work)
-        wal = 造wal(db)
-        assert 文件页数 > 逻辑页数, "测试前提没成立：文件页数应远大于逻辑页数"
+        cls.补丁 = staticmethod(_patch_wal_page_count)
 
-        # 旧实现：页数被写成文件页数，quick_check 失败 → 上游把整份合并丢弃
-        旧 = os.path.join(work, "old.db")
-        shutil.copyfile(db, 旧)
-        返回旧 = 上游旧实现(桩类(), 旧, wal, b"k" * 32, 0)
-        报告旧 = quick_check(旧)
-        assert 页数(旧) == 文件页数, "旧实现应把页数写成 %d，实际 %d" % (文件页数, 页数(旧))
-        assert any("never used" in x for x in 报告旧), "旧实现应报 never used，实际 %r" % 报告旧
-        assert 返回旧 == 2, "旧实现返回扫过的帧数 2，实际 %r" % 返回旧
+    def setUp(self):
+        self.work = tempfile.mkdtemp(prefix="walfix-")
+        self.addCleanup(shutil.rmtree, self.work, ignore_errors=True)
+        self.db, self.逻辑页数, self.文件页数 = 造库(self.work)
+        self.wal = 造wal(self.db)
+        self.assertGreater(self.文件页数, self.逻辑页数, "测试前提没成立：文件页数应远大于逻辑页数")
 
-        # 补丁后：页数保持逻辑页数，quick_check 通过，WAL 数据真的合进去了
-        assert _patch_wal_page_count() is True
-        assert _patch_wal_page_count() is True, "重复调用应幂等"
-        新 = os.path.join(work, "new.db")
-        shutil.copyfile(db, 新)
-        返回新 = wdb.WeChatDB._merge_wal(桩类(), 新, wal, b"k" * 32, 0)
-        报告新 = quick_check(新)
-        assert 报告新 == ["ok"], "补丁后应通过 quick_check，实际 %r" % 报告新
-        assert 页数(新) == 逻辑页数, "页数应为 %d，实际 %d" % (逻辑页数, 页数(新))
-        assert 返回新 == 1, "只有 1 帧 salt 匹配，应返回实际应用的 1 帧，实际 %r" % 返回新
+    def test_上游旧实现把页数写成文件页数_导致整份合并被丢弃(self):
+        旧 = os.path.join(self.work, "old.db")
+        shutil.copyfile(self.db, 旧)
+        返回 = 上游旧实现(self.桩类(), 旧, self.wal, b"k" * 32, 0)
+        报告 = quick_check(旧)
+        self.assertEqual(页数(旧), self.文件页数)
+        self.assertTrue(any("never used" in x for x in 报告), "旧实现应报 never used，实际 %r" % 报告)
+        self.assertEqual(返回, 2, "旧实现返回扫过的帧数 2")
 
+    def test_补丁后页数保持逻辑页数_只应用同世代的帧(self):
+        self.assertTrue(self.补丁())
+        新 = os.path.join(self.work, "new.db")
+        shutil.copyfile(self.db, 新)
+        返回 = self.wdb.WeChatDB._merge_wal(self.桩类(), 新, self.wal, b"k" * 32, 0)
+        self.assertEqual(quick_check(新), ["ok"])
+        self.assertEqual(页数(新), self.逻辑页数)
+        self.assertEqual(返回, 1, "只有 1 帧 salt 匹配，应返回实际应用的 1 帧")
         conn = sqlite3.connect("file:%s?mode=ro" % 新, uri=True)
         try:
             行数 = conn.execute("SELECT count(*) FROM msg").fetchone()[0]
         finally:
             conn.close()
-        assert 行数 == 200, "合并后应能正常读表，实际 %r 行" % 行数
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+        self.assertEqual(行数, 200, "合并后应能正常读表")
+
+    def test_补丁重复调用是幂等的(self):
+        self.assertTrue(self.补丁())
+        self.assertTrue(self.补丁())
 
 
 if __name__ == "__main__":
-    test_wal_页数补丁()
-    print("wal page count tests: 1 passed")
+    unittest.main()

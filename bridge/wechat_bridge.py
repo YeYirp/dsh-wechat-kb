@@ -80,7 +80,6 @@ CFG = {
     "群上下文条数": 6,
     "日记": True,
     "日记目录": "",
-    "主人": [],
     "屏蔽": [],
 }
 CFG_TS = 0.0
@@ -119,7 +118,6 @@ def refresh_config():
             "群上下文条数": max(0, min(50, int(c.get("群上下文条数") or 0))),
             "日记": bool(c.get("日记", True)),
             "日记目录": str(c.get("日记目录") or "").strip(),
-            "主人": [str(x).strip() for x in (c.get("主人") or []) if str(x).strip()],
             "屏蔽": [str(x).strip() for x in (c.get("屏蔽") or []) if str(x).strip()],
         }
         CFG["活跃群"] = _活跃群列表()
@@ -423,7 +421,7 @@ def main():
             name_cache[username] = name
         return name
 
-    # ---------- 屏蔽 / 主人 / 日记 / 群上下文 ----------
+    # ---------- 屏蔽 / 日记 / 群上下文 ----------
 
     def is_blocked(chat, nickname, cid=""):
         # 屏蔽名单三种写法都认：显示名（群名/昵称）、群里的 wxid、会话 id。
@@ -431,10 +429,6 @@ def main():
         for b in CFG["屏蔽"]:
             if b and (b == chat or b == nickname or (cid and b == cid)):
                 return True
-        return False
-
-    def is_master(sender_id, nickname):
-        # 这一版没有「主人」概念：谁说话都一样的待遇。
         return False
 
     def diary_path(chat):
@@ -503,118 +497,6 @@ def main():
         if not lines:
             return ""
         return "（「%s」刚才在聊：\n%s\n）\n" % (chat, "\n".join(lines))
-
-    # ---------- 表情包：正文里的 [表情: 描述] 变成真图片 ----------
-
-    # 和前端配图器（dsh-meme client.js 的 matchDesc）同一套规则，不然同一条回复
-    # 在 Web 里配到的图，和微信里发出去的会是两张。
-    _RE_MEME = re
-
-    def _fold_caption(s):
-        s = str(s or "").strip()
-        s = _RE_MEME.sub(r'[\u201c\u201d\u2018\u2019\u300c\u300d\u300e\u300f\u00ab\u00bb]', '"', s)
-        return _RE_MEME.sub(r"\s+", " ", s)
-
-    def _loose_caption(s):
-        return _RE_MEME.sub(r'["\'\s]', "", _fold_caption(s))
-
-    _TOKEN_SPLIT = _RE_MEME.compile(r'[\s,.!?;:\u3001\uff0c\u3002\uff01\uff1f\uff1b\uff1a"\u201c\u201d\'\u2018\u2019()\uff08\uff09\\[\\]\u3010\u3011\u300a\u300b\u2026\u00b7\uff5e~\\-]+')
-
-    def _split_desc_tokens(s):
-        parts = _TOKEN_SPLIT.split(_fold_caption(s))
-        toks = [_RE_MEME.sub(r'["\']', "", p) for p in parts]
-        toks = [t for t in toks if len(t) >= 2]
-        toks.sort(key=len, reverse=True)
-        return toks
-
-    MEME = {"captions": {}, "keywords": {}, "rows": []}
-
-    def load_memes():
-        import glob
-        import sqlite3
-
-        dbs = []
-        try:
-            base = os.path.join(os.path.expanduser("~"), ".dsh", "profiles")
-            dbs += glob.glob(os.path.join(base, "*", "node_modules", "dsh-meme", "memes", "*", "index.db"))
-        except Exception:
-            pass
-        def 加键(表, key, path):
-            raw = str(key or "").strip()
-            if not raw:
-                return
-            for form in {raw, _fold_caption(raw), _loose_caption(raw)}:
-                if form and form not in 表:
-                    表[form] = path
-
-        for dbp in dbs:
-            pack = os.path.dirname(dbp)
-            try:
-                con = sqlite3.connect(dbp)
-                for path, cap, kw, fn in con.execute("select path, caption, keywords, file_name from memes"):
-                    absp = os.path.join(pack, str(path).replace("/", os.sep))
-                    if not os.path.exists(absp):
-                        continue
-                    cap = str(cap or "").strip()
-                    kw = str(kw or "")
-                    fn = str(fn or "")
-                    加键(MEME["captions"], cap, absp)
-                    加键(MEME["captions"], fn, absp)
-                    加键(MEME["captions"], cap[:80], absp)
-                    加键(MEME["captions"], cap[:100], absp)
-                    加键(MEME["keywords"], kw, absp)
-                    for w in kw.split():
-                        加键(MEME["keywords"], w, absp)
-                    hay = []
-                    parts = []
-                    for s in (cap, kw, fn):
-                        f = _fold_caption(s)
-                        if not f:
-                            continue
-                        l = _loose_caption(s)
-                        hay.append(f)
-                        if l and l != f:
-                            hay.append(l)
-                        parts.append(s)
-                    MEME["rows"].append({"hay": hay, "tokens": _split_desc_tokens(" ".join(parts)), "path": absp})
-                con.close()
-            except Exception as e:
-                log("读表情库失败：", repr(e))
-        if MEME["rows"]:
-            log("表情库：%d 张（%s）" % (len(MEME["rows"]), "、".join(os.path.basename(os.path.dirname(d)) for d in dbs)))
-
-    def find_meme(desc):
-        """和前端 matchDesc 同一套优先级：caption 精确 > keyword 精确 > 分词最长命中。"""
-        raw = str(desc or "").strip()
-        if not raw:
-            return ""
-        forms = [raw, _fold_caption(raw), _loose_caption(raw)]
-        for 表 in (MEME["captions"], MEME["keywords"]):
-            for form in forms:
-                hit = 表.get(form)
-                if hit:
-                    return hit
-        needles = []
-        for t in _split_desc_tokens(raw):
-            l = _loose_caption(t)
-            if l:
-                needles.append(l)
-        best, best_len, best_cnt = "", 0, 0
-        for row in MEME["rows"]:
-            longest = 0
-            count = 0
-            for needle in needles:
-                length = len(needle) if any(needle in h for h in row["hay"]) else 0
-                for tok in row["tokens"]:
-                    t = _loose_caption(tok)
-                    if t and (needle in t or t in needle):
-                        length = max(length, min(len(needle), len(t)))
-                if length:
-                    longest = max(longest, length)
-                    count += 1
-            if longest > best_len or (longest == best_len and count > best_cnt):
-                best, best_len, best_cnt = row["path"], longest, count
-        return best
 
     # ---------- 发：从 DSH 取队列，用 UIA 发出去 ----------
 
@@ -1880,19 +1762,6 @@ def main():
                 log("⚠ 找不到 %s 对应的聊天名，可能发不出去" % chat)
         images = [str(p) for p in (item.get("images") or []) if p]
 
-        # 正文里的 [表情: 描述] 换成真图片（表情库里有就发图，没有就保持原样）
-        表情图 = []
-
-        def _repl(m):
-            p = find_meme(m.group(1))
-            if p:
-                表情图.append(p)
-                return ""
-            return m.group(0)
-
-        text = re.sub(r"\[表情:\s*([^\]]+)\]", _repl, text).strip()
-        images = 表情图 + images
-
         # 兜底：DSH 那边没摘干净的 markdown 图片（只认本机地址），这里再摘一次，
         # 免得微信里收到一串 "![xxx](http://127.0.0.1:...)" 的文字。
         def _摘图(m):
@@ -2083,7 +1952,8 @@ def main():
                         del recently_sent[:-100]
                     log("✅ 已发到微信（%s）：%s" % (chat, text[:40]))
                     发了 = True
-                临时图 = []
+
+                临时图 = []
 
                 def 取图(p):
                     q = _localize_image(p)
@@ -2382,7 +2252,7 @@ def main():
                     try:
                         捞2 = 兜底捞回复()
                         if 捞2:
-                            待比2 = re.sub(r"\[表情:\s*[^\]]+\]", "", 捞2["text"]).strip()
+                            待比2 = str(捞2["text"] or "").strip()
                             if 待比2 and _already_sent(待比2, LAST_CHAT.get("chat") or "", within=180):
                                 _写兜底游标(捞2["seq"])
                                 log("兜底游标跟主通道同步：seq=%s" % 捞2["seq"])
@@ -2405,7 +2275,7 @@ def main():
                         if 聊天:
                             log("兜底：会话事件没送到，直接捞到一句回复（seq=%s）" % 捞["seq"])
                             # 兜底只补「主通道真没送到」的：已经发过的绝不能再发一遍（会重复两遍文字+图）
-                            待比 = re.sub(r"\[表情:\s*[^\]]+\]", "", 捞["text"]).strip()
+                            待比 = str(捞["text"] or "").strip()
                             已发过 = False
                             try:
                                 if 待比:
@@ -2857,14 +2727,12 @@ def main():
     log("监听已启动（0.4 秒一轮）")
     log("压缩文本解码：%s" % zstd_status())
 
-    load_memes()
-
     threading.Thread(target=outbox_loop, daemon=True).start()
 
     refresh_config()
-    log("配置：群上下文 %d 条｜日记 %s｜主人 %s｜屏蔽 %d 个" % (
+    log("配置：群上下文 %d 条｜日记 %s｜屏蔽 %d 个" % (
         CFG["群上下文条数"], "开" if CFG["日记"] else "关",
-        "/".join(CFG["主人"]) or "（没设）", len(CFG["屏蔽"])))
+        len(CFG["屏蔽"])))
 
     def config_loop():
         nonlocal self_name, self_remark
@@ -2901,7 +2769,7 @@ def main():
 
     log("桥接已就绪。Ctrl+C 停。")
 
-    # 没有「主人」这一概念：不给任何人单独发连上问候
+    # 不给任何人单独发连上问候
     def _连上撒娇():
         return
 
