@@ -1614,6 +1614,67 @@ def main():
                 pass
             return False
 
+    def _艾特靠剪贴板(g, member, text, chat):
+        """最后一招：@ + 剪贴板贴名字 → 回车选第一个候选 → 贴正文 → 发送。
+
+        名字用剪贴板贴进去，绕开 UIA 逐字输入偶尔打不进中文的问题；
+        候选弹层里按名字过滤后，回车选第一个（前面 UIA / 过滤式都没对上的情况）。
+        """
+        try:
+            uia = g._get_uia()
+            if uia is None:
+                return False
+            try:
+                当前 = uia.current_chat()
+            except Exception:
+                当前 = None
+            if chat and 当前 != chat:
+                if not uia.open_chat(chat):
+                    return False
+                time.sleep(0.8)
+            e = uia._chat_input()
+            if e is None:
+                return False
+            try:
+                e.SetFocus()
+            except Exception:
+                pass
+            try:
+                e.SendKeys("{Ctrl}a{Delete}", waitTime=0.05)
+            except Exception:
+                pass
+            time.sleep(0.2)
+            e.SendKeys("@", waitTime=0.05)
+            time.sleep(0.9)  # 等 @ 候选弹层出来
+            uia._paste_into(e, member, clear=False)
+            time.sleep(1.2)  # 等名字把候选过滤出来
+            e.SendKeys("{Enter}", waitTime=0.05)
+            time.sleep(0.6)
+            if text:
+                uia._paste_into(e, text, clear=False)
+                time.sleep(0.5)
+            g.click_send()
+            time.sleep(1.0)
+            if not text or _already_sent(text, chat, within=15):
+                log("已真 @%s（剪贴板兜底）并发送：%s" % (member, (text or "")[:30]))
+                return True
+            # 发送没落地：字还留在框里，补一脚回车再查一次
+            if _kick_enter():
+                time.sleep(1.2)
+                if _already_sent(text, chat, within=15):
+                    log("已真 @%s（剪贴板兜底，补回车）并发送：%s" % (member, text[:30]))
+                    return True
+            _清空输入框()
+            return False
+        except Exception as e:  # noqa: BLE001
+            log("剪贴板式 @ 异常：%r" % (e,))
+            try:
+                _清空输入框()
+            except Exception:
+                pass
+            return False
+
+
     def _艾特靠UIA(g, member, text, chat):
         """默认走 UIA：用 UIA 在输入框打 @，再在成员弹层里按名字点人。
         已经在目标群里就不重新搜索群，免得多余的「搜群→点进去」动作。"""
@@ -1783,6 +1844,8 @@ def main():
                 return True
             if _艾特靠过滤(g, 名, text, chat):
                 log("已真 @%s（过滤式）并发送：%s" % (名, text[:30]))
+                return True
+            if _艾特靠剪贴板(g, 名, text, chat):
                 return True
         # 实在找不到这个人（UIA 里名字试到 10 个字、过滤式也试过）：这条不回复
         log("真 @%s 试到 10 个字也没找到：这条不回复" % member)
