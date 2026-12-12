@@ -1678,7 +1678,7 @@ def main():
             # 在 @ 后面逐字输入名字，让微信把候选过滤出来再点。
             if 候选 is None:
                 名 = str(member or "").strip()
-                for 长 in range(1, min(len(名), 4) + 1):
+                for 长 in range(1, min(len(名), 10) + 1):
                     try:
                         e.SendKeys("{Ctrl}a{Delete}", waitTime=0.05)
                         e.SendKeys("@", waitTime=0.05)
@@ -1752,10 +1752,11 @@ def main():
                 pass
             return False
 
-    def _发带艾特(g, member, text, chat, member_id=""):
+    def _发带艾特(g, member, text, chat, member_id="", 找不到=None):
         """群里真 @ 到 member 再发正文。
-        依次试：UIA 点成员 → 过滤式；
-        实在找不到就把整条回复（带「@名字」）当普通文字粘出去，至少消息不会丢。
+        依次试：UIA 点成员（@ 后面逐字输入名字，最多 10 个字）→ 过滤式；
+        都找不到就当这条不回复（把 member 记进 找不到，由调用方决定静默丢弃），
+        不再退化成「@名字 + 正文」的纯文本发送。
 
         群友改昵称/群昵称时：用消息里带的那个名字先试，不行再用 wxid 去库里查一遍现在的昵称，
         两个名字都试过才算“找不到”。
@@ -1783,13 +1784,15 @@ def main():
             if _艾特靠过滤(g, 名, text, chat):
                 log("已真 @%s（过滤式）并发送：%s" % (名, text[:30]))
                 return True
-        # 实在找不到这个人：整条回复按纯文本发（前面带 @名字）
-        log("真 @%s 实在找不到，整条回复按纯文本发" % member)
+        # 实在找不到这个人（UIA 里名字试到 10 个字、过滤式也试过）：这条不回复
+        log("真 @%s 试到 10 个字也没找到：这条不回复" % member)
         try:
             _清空输入框()
         except Exception:
             pass
-        return g.send_msg("@" + member + " " + text, chat, True)
+        if 找不到 is not None:
+            找不到.append(member)
+        return False
 
 
     def _新群显示名(chat, gui):
@@ -2033,7 +2036,12 @@ def main():
                         if 艾特:
                             # 群里要真 @ 到人：用 UIA/OCR 在成员选择弹层里点那个人，
                             # 不是把「@名字」当普通文字粘进去（那样不会提醒对方）。
-                            ok = 试(lambda g, t=一: _发带艾特(g, 艾特, t, chat, 艾特id), "发@消息")
+                            # 名字逐字试到 10 个字还没找到人：这条直接不回复，也不走后面的兜底。
+                            找不到人 = []
+                            ok = 试(lambda g, t=一: _发带艾特(g, 艾特, t, chat, 艾特id, 找不到人), "发@消息")
+                            if 找不到人:
+                                log("群里找不到 @%s（试到 10 个字）：这条不回复" % 艾特)
+                                return {"ok": True, "说": "找不到要 @ 的人，按规则不回"}
                         else:
                             ok = 试(lambda g, t=一: g.send_msg(t, chat, True), "发文字")
                         if not ok and _already_sent(一, chat, within=25):
