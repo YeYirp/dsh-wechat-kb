@@ -1215,6 +1215,81 @@ def main():
             time.sleep(0.15)
         return False
 
+    def _勾选合并展示(gui):
+        """把输入框右下角「发送后合并展示照片」勾上（微信 4.x 有待发图片时才出现）。
+        找不到就当没这事，不影响正常发送。"""
+        try:
+            from wechatauto.uia_driver import _find_by
+
+            uia = gui._get_uia() if hasattr(gui, "_get_uia") else None
+            root = uia._find_main() if uia is not None else None
+            if root is not None:
+                for 键 in ("合并展示", "展示照片", "合并"):
+                    try:
+                        勾 = _find_by(root, lambda c, k=键: k in (c.Name or ""), max_depth=40)
+                    except Exception:
+                        勾 = None
+                    if 勾 is None:
+                        continue
+                    try:
+                        tp = 勾.GetTogglePattern()
+                        if tp is not None and int(tp.ToggleState) != 0:
+                            return True
+                    except Exception:
+                        pass
+                    uia._click_ctrl(勾)
+                    time.sleep(0.4)
+                    log("已勾选「发送后合并展示照片」（UIA：%s）" % 键)
+                    return True
+            # UIA 找不到（这版微信没暴露控件）：在窗口右下角做 OCR，点勾选圈/那行字。
+            # 实测 OCR 会把「发送后合并展示照片」读成「发沃舌台并示照片」之类的乱码，
+            # 所以只认「照片」「合并」「展示」任意一个，并限定在窗口底部右侧。
+            try:
+                词们 = list(gui.ocr((int(gui.render_w * 0.45), int(gui.render_h * 0.72),
+                                    gui.render_w, gui.render_h)) or [])
+                命中 = [it for it in 词们
+                        if any(k in str(it[0] or "") for k in ("照片", "合并", "展示"))]
+                if 命中:
+                    t, x, y, w, h = 命中[0]
+                    点x = gui.origin_x + max(2, int(x) - 14)  # 文字左边那个勾选圈
+                    点y = gui.origin_y + int(y + h / 2)
+
+                    def _勾上了():
+                        """看勾选圈颜色：勾上是微信绿，没勾是浅灰底。"""
+                        try:
+                            import win32gui
+
+                            dc = win32gui.GetDC(0)
+                            try:
+                                c = win32gui.GetPixel(dc, 点x, 点y)
+                            finally:
+                                win32gui.ReleaseDC(0, dc)
+                            r_, g_, b_ = c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF
+                            return g_ > 120 and g_ > r_ + 30 and g_ > b_ + 20
+                        except Exception:
+                            return False
+
+                    if _勾上了():
+                        log("「发送后合并展示照片」本来就是勾上的")
+                        return True
+                    gui.wx_click(点x, 点y)
+                    time.sleep(0.4)
+                    if _勾上了():
+                        log("已勾选「发送后合并展示照片」（OCR：%s）" % str(t)[:20])
+                        return True
+                    log("⚠ 点了「发送后合并展示照片」但没变成勾选状态（%s）" % str(t)[:20])
+                    return False
+                if 词们:
+                    log("⚠ 右下角没认出合并展示文字，OCR 看到：%s" % ("、".join([str(i[0])[:12] for i in 词们[:6]])))
+            except Exception as e:
+                log("OCR 勾选合并展示失败：%r" % (e,))
+            log("⚠ 没找到「发送后合并展示照片」，按原样发送")
+            return False
+        except Exception as e:  # noqa: BLE001
+            log("勾选合并展示照片异常：%r" % (e,))
+            return False
+
+
     def _uia_paste_attachments(gui, paths, chat):
         """把多张图一次性写进剪贴板 → UIA Ctrl+V → 草稿出现 → 回车。
 
@@ -1252,6 +1327,8 @@ def main():
                 if not detect(box, wait=3.0):
                     log("⚠ 附件粘贴没进草稿（这版微信可能不吃 CF_HDROP），退回逐张粘贴")
                     return False
+                if len(paths) >= 3:
+                    _勾选合并展示(gui)
                 gui._input.key(0x0D)
                 time.sleep(0.4)
                 return True
@@ -1278,6 +1355,8 @@ def main():
         else:
             log("⚠ 附件粘贴没进草稿（这版微信可能不吃 CF_HDROP），退回逐张粘贴")
             return False
+        if len(paths) >= 3:
+            _勾选合并展示(gui)
         try:
             edit.SendKeys("{Enter}", waitTime=0.1)
         except Exception as e:
