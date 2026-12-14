@@ -6,7 +6,7 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 源码版本 | 1.2.5 |
+| 源码版本 | 1.2.6 |
 | 许可 | MIT |
 | 宿主 | DSH（cordis bundle，条目 id `dsh-wechat-kb`） |
 | 来源 | 由两个上游插件合并，功能实现基本沿用 |
@@ -25,22 +25,28 @@
 ## 安装
 
 ```bash
-# 安装 v1.2.5
-dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git#v1.2.5
+# 安装 v1.2.6
+dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git#v1.2.6
 
 # 或在仓库根目录重新打包后安装
 npm pack
-dsh plugin install ./dsh-wechat-kb-1.2.5.tgz
+dsh plugin install ./dsh-wechat-kb-1.2.6.tgz
 ```
 
-未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。v1.2.5 的市场清单指向 `v1.2.5`，安装包为 `tarballs/dsh-wechat-kb-1.2.5.tgz`。历史安装包保留供回滚。
+未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。v1.2.6 的市场清单指向 `v1.2.6`，安装包为 `tarballs/dsh-wechat-kb-1.2.6.tgz`。历史安装包保留供回滚。
 
-## 版本更新历史（v1.0.0 – v1.2.5）
+## 版本更新历史（v1.0.0 – v1.2.6）
 
 <details>
 <summary>点击展开 / 收起全部版本更新</summary>
 
 分组规则：只有 `package.json` 里版本号发生变化的那次提交才单独成节；版本号没变的提交，连同它的说明一起并入所在的那一版。仓库没有 v1.0.3，1.0.2 之后直接到 1.0.4。
+
+### v1.2.6
+- **群聊 @ 发送流程**：先在输入框粘贴「@名字」，敲一个字再用 `{BACK}` 退格逼出成员候选弹层，然后用 UIA 点选成员再发正文。
+- **粘贴与退格修复**：粘贴改用 win32 剪贴板直写 + `{Ctrl}v`，不再走会抛 `ord()` 异常的内置粘贴；退格键名从 `{BACKSPACE}` 改为 `{BACK}`，输入框里不再残留敲进去的字符。
+- **残留文字清理**：点选成员后若卡片前面还留着粘贴的「@名字」文字，自动删掉，发出去只保留一个真 @。
+- **@ 兜底**：UIA 与过滤式都找不到人时，再试「粘贴名字 + 回车选第一个候选」；仍找不到就不回复，不发「@名字 + 正文」纯文本。
 
 ### v1.2.5
 - **去掉「主人」概念**：删除主人 / 外人区分、相关设置项与好感度记录；微信来的一律按知识库回答，工具限制对所有聊天一致。
