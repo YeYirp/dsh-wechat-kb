@@ -1699,7 +1699,13 @@ def main():
                 e.SetFocus()
             except Exception:
                 pass
-            e.SendKeys("@", waitTime=0.05)
+            # 先把「@名字」整段复制粘贴进输入框（剪贴板走，绕开 UIA 逐字打中文失败），
+            # 再走后面的成员弹层查找；粘贴不上才退回只打一个 @。
+            try:
+                uia._paste_into(e, "@" + str(member or "").strip(), clear=True)
+            except Exception as exc:  # noqa: BLE001
+                log("UIA @：粘贴「@%s」失败，退回打 @：%r" % (member, exc))
+                e.SendKeys("@", waitTime=0.05)
             time.sleep(1.2)
             root = uia._find_main()
             if root is None:
