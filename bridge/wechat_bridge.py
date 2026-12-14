@@ -1216,71 +1216,77 @@ def main():
         return False
 
     def _勾选合并展示(gui):
-        """把输入框右下角「发送后合并展示照片」勾上（微信 4.x 有待发图片时才出现）。
-        找不到就当没这事，不影响正常发送。"""
+        """把「发送后合并展示照片」勾上（微信 4.x 有待发图片时才出现）。
+
+        这版微信把它暴露成一个 CheckBoxControl（Name 为空，就在那行文字左边），
+        ToggleState 可读：1=已勾、0=没勾。所以先读状态，已经是 1 就什么都不做——
+        之前盲点会把已勾的又点成取消，图就和不合了。
+        读不到控件时才退回 OCR + 像素判色。找不到就当没这事，不影响正常发送。"""
         try:
             from wechatauto.uia_driver import _find_by
 
             uia = gui._get_uia() if hasattr(gui, "_get_uia") else None
             root = uia._find_main() if uia is not None else None
+
+            def _状态(框):
+                try:
+                    tp = 框.GetTogglePattern()
+                    if tp is None:
+                        return None
+                    return int(tp.ToggleState)
+                except Exception:
+                    return None
+
             if root is not None:
-                for 键 in ("合并展示", "展示照片", "合并"):
-                    try:
-                        勾 = _find_by(root, lambda c, k=键: k in (c.Name or ""), max_depth=40)
-                    except Exception:
-                        勾 = None
-                    if 勾 is None:
-                        continue
-                    try:
-                        tp = 勾.GetTogglePattern()
-                        if tp is not None and int(tp.ToggleState) != 0:
-                            return True
-                    except Exception:
-                        pass
-                    uia._click_ctrl(勾)
+                框 = _find_by(root, lambda c: c.ControlTypeName == "CheckBoxControl", max_depth=40)
+                if 框 is not None:
+                    st = _状态(框)
+                    if st == 1:
+                        log("「发送后合并展示照片」本来就是勾上的")
+                        return True
+                    uia._click_ctrl(框)
                     time.sleep(0.4)
-                    log("已勾选「发送后合并展示照片」（UIA：%s）" % 键)
-                    return True
-            # UIA 找不到（这版微信没暴露控件）：在窗口右下角做 OCR，点勾选圈/那行字。
-            # 实测 OCR 会把「发送后合并展示照片」读成「发沃舌台并示照片」之类的乱码，
-            # 所以只认「照片」「合并」「展示」任意一个，并限定在窗口底部右侧。
+                    st2 = _状态(框)
+                    if st2 == 1:
+                        log("已勾选「发送后合并展示照片」（UIA CheckBox）")
+                        return True
+                    log("⚠ 点了「发送后合并展示照片」但状态没变成勾选（%r→%r）" % (st, st2))
+                    return False
+
+            # 兜底：UIA 没暴露勾选框时，OCR 找那行字、点它左边的圈，用像素颜色判状态。
             try:
+                import win32gui
+
+                def _勾上了(点x, 点y):
+                    try:
+                        dc = win32gui.GetDC(0)
+                        try:
+                            c = win32gui.GetPixel(dc, int(点x), int(点y))
+                        finally:
+                            win32gui.ReleaseDC(0, dc)
+                        r_, g_, b_ = c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF
+                        return g_ > 120 and g_ > r_ + 30 and g_ > b_ + 20
+                    except Exception:
+                        return False
+
                 词们 = list(gui.ocr((int(gui.render_w * 0.45), int(gui.render_h * 0.72),
                                     gui.render_w, gui.render_h)) or [])
                 命中 = [it for it in 词们
                         if any(k in str(it[0] or "") for k in ("照片", "合并", "展示"))]
                 if 命中:
                     t, x, y, w, h = 命中[0]
-                    点x = gui.origin_x + max(2, int(x) - 14)  # 文字左边那个勾选圈
+                    点x = gui.origin_x + max(2, int(x) - 14)
                     点y = gui.origin_y + int(y + h / 2)
-
-                    def _勾上了():
-                        """看勾选圈颜色：勾上是微信绿，没勾是浅灰底。"""
-                        try:
-                            import win32gui
-
-                            dc = win32gui.GetDC(0)
-                            try:
-                                c = win32gui.GetPixel(dc, 点x, 点y)
-                            finally:
-                                win32gui.ReleaseDC(0, dc)
-                            r_, g_, b_ = c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF
-                            return g_ > 120 and g_ > r_ + 30 and g_ > b_ + 20
-                        except Exception:
-                            return False
-
-                    if _勾上了():
-                        log("「发送后合并展示照片」本来就是勾上的")
+                    if _勾上了(点x, 点y):
+                        log("「发送后合并展示照片」本来就是勾上的（OCR）")
                         return True
                     gui.wx_click(点x, 点y)
                     time.sleep(0.4)
-                    if _勾上了():
+                    if _勾上了(点x, 点y):
                         log("已勾选「发送后合并展示照片」（OCR：%s）" % str(t)[:20])
                         return True
-                    log("⚠ 点了「发送后合并展示照片」但没变成勾选状态（%s）" % str(t)[:20])
+                    log("⚠ 点了「发送后合并展示照片」但没变绿（OCR：%s）" % str(t)[:20])
                     return False
-                if 词们:
-                    log("⚠ 右下角没认出合并展示文字，OCR 看到：%s" % ("、".join([str(i[0])[:12] for i in 词们[:6]])))
             except Exception as e:
                 log("OCR 勾选合并展示失败：%r" % (e,))
             log("⚠ 没找到「发送后合并展示照片」，按原样发送")
@@ -1288,7 +1294,6 @@ def main():
         except Exception as e:  # noqa: BLE001
             log("勾选合并展示照片异常：%r" % (e,))
             return False
-
 
     def _uia_paste_attachments(gui, paths, chat):
         """把多张图一次性写进剪贴板 → UIA Ctrl+V → 草稿出现 → 回车。
@@ -1329,6 +1334,11 @@ def main():
                     return False
                 if len(paths) >= 3:
                     _勾选合并展示(gui)
+                    try:
+                        gui.focus_input(box)
+                    except Exception:
+                        pass
+                    time.sleep(0.1)
                 gui._input.key(0x0D)
                 time.sleep(0.4)
                 return True
@@ -1357,6 +1367,12 @@ def main():
             return False
         if len(paths) >= 3:
             _勾选合并展示(gui)
+            # 点勾选框会把焦点抢走，回车前还给输入框
+            try:
+                edit.SetFocus()
+            except Exception:
+                pass
+            time.sleep(0.1)
         try:
             edit.SendKeys("{Enter}", waitTime=0.1)
         except Exception as e:
