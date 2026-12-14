@@ -1701,15 +1701,37 @@ def main():
                 pass
             # 先把「@名字」整段复制粘贴进输入框（剪贴板走，绕开 UIA 逐字打中文失败），
             # 再走后面的成员弹层查找；粘贴不上才退回只打一个 @。
+            def _粘(s):
+                """直接用 win32 剪贴板 + Ctrl+V，绕开 uiautomation 自带粘贴偶发抛错。"""
+                import win32clipboard
+                import win32con
+
+                win32clipboard.OpenClipboard()
+                try:
+                    win32clipboard.EmptyClipboard()
+                    win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT, s)
+                finally:
+                    win32clipboard.CloseClipboard()
+                time.sleep(0.1)
+                e.SendKeys("{Ctrl}v", waitTime=0.05)
+
             try:
-                uia._paste_into(e, "@" + str(member or "").strip(), clear=True)
-                # 粘贴完微信不会立刻弹候选：随便敲一个字再退格，逼它把 @ 候选弹出来
+                e.SendKeys("{Ctrl}a{Delete}", waitTime=0.05)
+                time.sleep(0.1)
+                _粘("@" + str(member or "").strip())
+                # 粘贴完微信不会立刻弹候选：随便敲一个字再退格（^H），逼它把 @ 候选弹出来
                 time.sleep(0.2)
                 e.SendKeys("1", waitTime=0.05)
                 time.sleep(0.2)
-                e.SendKeys("{BACKSPACE}", waitTime=0.05)
+                e.SendKeys("{BACK}", waitTime=0.05)
+                time.sleep(0.3)
+                log("UIA @：粘贴后输入框=「%s」" % (uia._read_edit_value(e) or ""))
             except Exception as exc:  # noqa: BLE001
                 log("UIA @：粘贴「@%s」失败，退回打 @：%r" % (member, exc))
+                try:
+                    e.SendKeys("{Ctrl}a{Delete}", waitTime=0.05)
+                except Exception:
+                    pass
                 e.SendKeys("@", waitTime=0.05)
             time.sleep(1.2)
             root = uia._find_main()
@@ -1790,6 +1812,25 @@ def main():
                 return False
             uia._click_ctrl(候选)
             time.sleep(0.5)
+            # 点完人之后微信一般会把「@名字」查询换成成员卡片；但整段粘贴进去的文字
+            # 有时会留在卡片前面，发出去就多一个 @ 。读到卡片前还有普通文字就删掉。
+            try:
+                log("UIA @：点人后输入框=「%s」" % (uia._read_edit_value(e) or ""))
+            except Exception:
+                pass
+            try:
+                got = uia._read_edit_value(e)
+                if got and "\ufffc" in str(got):
+                    前 = str(got).split("\ufffc", 1)[0]
+                    if 前.strip():
+                        e.SendKeys("{Home}", waitTime=0.05)
+                        time.sleep(0.1)
+                        for _ in range(len(前)):
+                            e.SendKeys("{Delete}", waitTime=0.02)
+                        time.sleep(0.2)
+                        log("UIA @：清掉卡片前残留的「%s」" % 前.strip())
+            except Exception as exc:  # noqa: BLE001
+                log("UIA @：清理残留文字失败：%r" % (exc,))
             def _正文已进输入框():
                 """回读输入框，去掉开头 @名字 后看正文在不在；读不到值时不误判。"""
                 try:
