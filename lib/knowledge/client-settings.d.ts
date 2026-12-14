@@ -2,7 +2,7 @@ export declare const SETTINGS_ENDPOINT = "/api/project-knowledge-review/settings
 export declare const KNOWLEDGE_ENDPOINT = "/api/project-knowledge-review/knowledge";
 export interface KnowledgeSettingsView {
     enabled: boolean;
-    answerPolicy: 'strict' | 'reference';
+    answerPolicy: 'strict';
     localStorePath: string;
     projectName: string;
     enhancedKnowledgeEnabled?: boolean;

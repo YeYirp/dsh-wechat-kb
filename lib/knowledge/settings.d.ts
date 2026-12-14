@@ -6,7 +6,7 @@ export declare const MINERU_AGENT_BASE_URL = "https://mineru.net/api";
 export declare const MINERU_AGENT_MAX_BYTES: number;
 export interface KnowledgeSettings {
     enabled: boolean;
-    answerPolicy: 'strict' | 'reference';
+    answerPolicy: 'strict';
     localStorePath: string;
     projectName: string;
     enhancedKnowledgeEnabled?: boolean;
