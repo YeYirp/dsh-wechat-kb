@@ -1703,6 +1703,11 @@ def main():
             # 再走后面的成员弹层查找；粘贴不上才退回只打一个 @。
             try:
                 uia._paste_into(e, "@" + str(member or "").strip(), clear=True)
+                # 粘贴完微信不会立刻弹候选：随便敲一个字再退格，逼它把 @ 候选弹出来
+                time.sleep(0.2)
+                e.SendKeys("1", waitTime=0.05)
+                time.sleep(0.2)
+                e.SendKeys("{BACKSPACE}", waitTime=0.05)
             except Exception as exc:  # noqa: BLE001
                 log("UIA @：粘贴「@%s」失败，退回打 @：%r" % (member, exc))
                 e.SendKeys("@", waitTime=0.05)
