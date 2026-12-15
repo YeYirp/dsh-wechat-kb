@@ -224,6 +224,40 @@ def decode_wx_text(data):
 
 # ---------- HTTP ----------
 
+_管道 = None
+if os.environ.pop('DSH_WECHAT_KB_PIPE', '') == '1':
+    import itertools
+    import queue as _pipe_queue
+    _管道 = os.fdopen(os.dup(sys.stdout.fileno()), 'wb', buffering=0)
+    os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+    _序号 = itertools.count(1)
+    _写锁 = threading.Lock()
+    _等待 = {}
+
+    def _读回包():
+        for line in sys.stdin.buffer:
+            reply = json.loads(line)
+            q = _等待.get(reply['id'])
+            if q is not None:
+                q.put(reply['result'])
+
+    threading.Thread(target=_读回包, daemon=True).start()
+
+
+def _管道请求(path, payload, timeout):
+    key = next(_序号)
+    q = _等待[key] = _pipe_queue.Queue()
+    try:
+        data = json.dumps({'id': key, 'path': path, 'payload': payload}).encode('ascii') + b'\n'
+        with _写锁:
+            _管道.write(data)
+        return q.get(timeout=timeout)
+    except (_pipe_queue.Empty, OSError):
+        return {'ok': False, '说': '桥接管道超时或断开', '_可重试': True}
+    finally:
+        _等待.pop(key, None)
+
+
 def http_json(path, payload=None, method=None, timeout=20):
     """向 DSH 发一个 JSON 请求。
 
@@ -231,6 +265,8 @@ def http_json(path, payload=None, method=None, timeout=20):
     可能要一两分钟（本地 embedding 模型加载 + 侧车重建），所以那条路要传大超时。
     网络层面的失败（超时、连接不上）带 "_可重试" 标记，交给调用方决定要不要再试。
     """
+    if _管道 is not None:
+        return _管道请求(path, payload, timeout)
     url = DSH + path
     data = None
     headers = {"content-type": "application/json"}
@@ -912,7 +948,7 @@ def main():
             time.sleep(0.5)
             import win32api
 
-            def _粘贴(s):
+            def _粘贴(s, 等待=0.4):
                 import win32clipboard
 
                 win32clipboard.OpenClipboard()
@@ -926,7 +962,7 @@ def main():
                 win32api.keybd_event(0x56, 0, 0, 0)      # V
                 win32api.keybd_event(0x56, 0, win32con.KEYEVENTF_KEYUP, 0)
                 win32api.keybd_event(0x11, 0, win32con.KEYEVENTF_KEYUP, 0)
-                time.sleep(0.4)
+                time.sleep(等待)
 
             # Ctrl+F 打开搜索 → 输会话名 → 回车进会话
             win32api.keybd_event(0x11, 0, 0, 0)
@@ -937,7 +973,7 @@ def main():
             _粘贴(chat)
             _press_enter(1)
             time.sleep(0.8)
-            _粘贴(文字)
+            _粘贴(文字, 等待=1.0)
             _press_enter(2)
             _press_enter(2, ctrl=True)
             time.sleep(1.2)
@@ -975,7 +1011,8 @@ def main():
                 win32gui.EnumWindows(cb, None)
                 if found:
                     h = found[0]
-                    win32gui.ShowWindow(h, 9)          # SW_RESTORE
+                    if win32gui.IsIconic(h):
+                        win32gui.ShowWindow(h, 9)  # 只还原最小化窗口，保留最大化状态
                     if not _强设前台(h):
                         # 退路：先最小化再恢复，有时也能把焦点拿回来
                         try:
@@ -1238,20 +1275,29 @@ def main():
                     return None
 
             if root is not None:
-                框 = _find_by(root, lambda c: c.ControlTypeName == "CheckBoxControl", max_depth=40)
-                if 框 is not None:
-                    st = _状态(框)
-                    if st == 1:
-                        log("「发送后合并展示照片」本来就是勾上的")
-                        return True
-                    uia._click_ctrl(框)
-                    time.sleep(0.4)
-                    st2 = _状态(框)
-                    if st2 == 1:
-                        log("已勾选「发送后合并展示照片」（UIA CheckBox）")
-                        return True
-                    log("⚠ 点了「发送后合并展示照片」但状态没变成勾选（%r→%r）" % (st, st2))
-                    return False
+                try:
+                    for 次 in range(2):
+                        框 = _find_by(root, lambda c: c.ControlTypeName == "CheckBoxControl", max_depth=40)
+                        if 框 is None:
+                            break
+                        st = _状态(框)
+                        if st == 1:
+                            log("「发送后合并展示照片」已勾选")
+                            return True
+                        if st != 0:
+                            break
+                        if 次 == 0:
+                            uia._click_ctrl(框)
+                        else:
+                            框.GetTogglePattern().Toggle()
+                        for _ in range(5):
+                            time.sleep(0.2)
+                            if _状态(框) == 1:
+                                log("已勾选「发送后合并展示照片」（第%d次）" % (次 + 1))
+                                return True
+                except Exception as e:
+                    log("合并展示控件操作失败：%r" % (e,))
+                log("合并展示状态未确认，转用 OCR 核验")
 
             # 兜底：UIA 没暴露勾选框时，OCR 找那行字、点它左边的圈，用像素颜色判状态。
             try:
@@ -1338,7 +1384,7 @@ def main():
                         gui.focus_input(box)
                     except Exception:
                         pass
-                    time.sleep(0.1)
+                    time.sleep(1.0)
                 gui._input.key(0x0D)
                 time.sleep(0.4)
                 return True
@@ -1372,7 +1418,7 @@ def main():
                 edit.SetFocus()
             except Exception:
                 pass
-            time.sleep(0.1)
+            time.sleep(1.0)
         try:
             edit.SendKeys("{Enter}", waitTime=0.1)
         except Exception as e:
@@ -1629,7 +1675,7 @@ def main():
             time.sleep(0.6)
             if text:
                 uia._paste_into(e, text, clear=False)
-                time.sleep(0.5)
+                time.sleep(1.0)
             g.click_send()
             time.sleep(1.0)
             if not text or _already_sent(text, chat, within=15):
@@ -1831,7 +1877,7 @@ def main():
                 except Exception:
                     pass
                 return False
-            time.sleep(0.25)
+            time.sleep(1.0)
             e.SendKeys("{Enter}", waitTime=0.05)
             return True
         except Exception as e:  # noqa: BLE001
@@ -1997,11 +2043,10 @@ def main():
             if _uia熔断中():
                 return {"ok": False, "说": "UIA 起不来，先不发（5 分钟内不再试，免得它乱点桌面）"}
             窗口快照 = _快照窗口()
-            守护 = _守护最小化(窗口快照.get("hwnd")) if 窗口快照.get("iconic") else None
             try:
-                # 先不抢前台：同一条会话里连发时，UIA 直接写控件就够了，
-                # 把窗口顶上来只会让主人看见它闪。只有要切会话时才摆正窗口。
-                _ensure_wechat_ready(前台=False)
+                # 每条消息发送前临时置顶，包括同一聊天连续发送的纯文字。
+                if not _ensure_wechat_ready(前台=True):
+                    return {"ok": False, "说": "无法将微信窗口切到前台"}
                 gui = get_gui()
                 if 需要解析群名:
                     解析后 = _新群显示名(chat, gui)
@@ -2292,8 +2337,6 @@ def main():
                 gui_box["gui"] = None    # 下次重建
                 return {"ok": False, "说": repr(e)}
             finally:
-                if 守护 is not None:
-                    守护.set()
                 # 发送期间把微信置顶了，发完要放下来，不然它一直压在别的窗口上面
                 _取消置顶()
                 # 后台发送的收尾：原来最小化的继续最小化，前台还给主人原来那个窗口

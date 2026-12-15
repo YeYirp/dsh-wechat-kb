@@ -8,7 +8,8 @@
     "test": "node --test lib/*.test.js lib/knowledge/*.test.js"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=24",
+    "dsh": ">=0.1.0-rc.6 <0.3.0-0 || 0.3.0-rc.2"
   },
   "main": "lib/host.js",
   "exports": {
