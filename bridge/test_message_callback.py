@@ -40,17 +40,8 @@ class MessageCallbackTests(unittest.TestCase):
             "http_json": self.receive,
             "log": lambda *args: self.logs.append(args),
         }
-        # 投递走后台线程：这里换成同步执行，断言才有确定性。
-        class 同步线程:
-            def __init__(self, target=None, args=(), daemon=None):
-                self.target = target
-                self.args = args
-
-            def start(self):
-                self.target(*self.args)
-
-        self.env["threading"] = SimpleNamespace(Thread=同步线程)
-        self.env["_投给DSH"] = lambda 内容, 摘要, 状态: self.receive("/dsh-wechat-bridge/receive", 内容)
+        # 同步消费投递队，检查回调放入的原始消息。
+        self.env["投递队"] = SimpleNamespace(put=lambda item: self.receive("/dsh-wechat-bridge/receive", item[0]))
 
         module = ast.Module(body=[callback], type_ignores=[])
         exec(compile(ast.fix_missing_locations(module), str(SOURCE), "exec"), self.env)

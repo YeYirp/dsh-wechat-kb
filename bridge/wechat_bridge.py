@@ -2459,6 +2459,7 @@ def main():
                         res = {"ok": False, "说": str(结果盒.get("e"))}
                     http_json("/dsh-wechat-bridge/outbox/ack", {
                         "ok": bool(res.get("ok")),
+                        "id": item.get("id"),
                         "chat": item.get("chat"),
                         "说": res.get("说", ""),
                     })
@@ -2476,7 +2477,7 @@ def main():
                                 log("兜底游标跟主通道同步：seq=%s" % 捞2["seq"])
                     except Exception:
                         pass
-                if not FALLBACK_OFF and not r.get("消息"):
+                if not FALLBACK_OFF and not r.get("消息") and not r.get("busy"):
                     try:
                         捞 = 兜底捞回复()
                     except Exception:
@@ -2926,9 +2927,7 @@ def main():
             }
             投递摘要 = "%s ｜ %s" % (chat, content[:40])
             投递状态 = {"at": at_me, "图": len(图片路径), "raw": raw[:80]}
-            threading.Thread(
-                target=_投给DSH, args=(投递内容, 投递摘要, 投递状态), daemon=True
-            ).start()
+            投递队.put((投递内容, 投递摘要, 投递状态))
         except Exception:
             log("处理消息出错：", traceback.format_exc(limit=2))
 
@@ -2945,6 +2944,15 @@ def main():
     log("监听已启动（0.4 秒一轮）")
     log("压缩文本解码：%s" % zstd_status())
 
+    import queue as _delivery_queue
+    投递队 = _delivery_queue.Queue()
+    def 顺序投递():
+        while True:
+            try:
+                _投给DSH(*投递队.get())
+            except Exception:
+                log('微信投递失败', traceback.format_exc(limit=2))
+    threading.Thread(target=顺序投递, daemon=True).start()
     threading.Thread(target=outbox_loop, daemon=True).start()
 
     refresh_config()
