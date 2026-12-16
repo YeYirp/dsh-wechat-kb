@@ -22,7 +22,6 @@ import html
 import json
 from itertools import permutations
 import os
-import random
 import re
 import sys
 import tempfile
@@ -82,7 +81,6 @@ CFG = {
     "日记目录": "",
     "屏蔽": [],
 }
-CFG_TS = 0.0
 
 # 微信里收到的图片 / 表情包落盘到这里，再把路径交给宿主去看图
 INBOUND_DIR = os.path.join(
@@ -94,21 +92,9 @@ VISION_CACHE = os.path.join(os.path.dirname(INBOUND_DIR), "wechat-vision-cache.j
 HOST_VERSION = (1, 1, 0)
 
 
-def _活跃群列表():
-    """直接从磁盘配置读「活跃群」—— 宿主 /state 里暂时还没这个字段。"""
-    home = os.environ.get("DSH_HOME") or os.path.join(os.path.expanduser("~"), ".dsh")
-    path = os.path.join(home, "wechat-bridge-config.json")
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-        return [str(x).strip() for x in (data.get("活跃群") or []) if str(x).strip()]
-    except Exception:
-        return []
-
-
 def refresh_config():
     """问宿主要一次配置。设置页改完不用重启桥接。"""
-    global CFG, CFG_TS
+    global CFG
     r = http_json("/dsh-wechat-bridge/state")
     c = (r or {}).get("配置") if isinstance(r, dict) else None
     if not isinstance(c, dict):
@@ -120,8 +106,6 @@ def refresh_config():
             "日记目录": str(c.get("日记目录") or "").strip(),
             "屏蔽": [str(x).strip() for x in (c.get("屏蔽") or []) if str(x).strip()],
         }
-        CFG["活跃群"] = _活跃群列表()
-        CFG_TS = time.time()
         return True
     except Exception as e:
         log("解析配置失败：", repr(e))
@@ -421,6 +405,88 @@ def main():
         except Exception as e:
             log("⚠ uia_compat 出错（继续跑）：", repr(e))
 
+    # 发送侧的状态 / UIA 引擎提前建好：下面的预热要和连数据库并行，得先有这些名字。
+    gui_box = {"gui": None}
+    send_lock = threading.Lock()
+
+    # UIA 起不来时的熔断。
+    # wechatauto 的 UIA 一失败就退化成「按固定坐标盲点」：每秒两三次扫屏、枚举窗口、
+    # 顺手最小化挡着的窗口 —— 主人看到的就是电脑卡成幻灯片，桌面还自己动。
+    # 所以连着起不来几次就先停手，别让它一直空转。
+    uia_坏 = {"连败": 0, "到": 0.0}
+
+    def _记UIA失败(原因=""):
+        uia_坏["连败"] += 1
+        文本 = str(原因)
+        缺 = ""
+        if "No module named 'numpy'" in 文本 or "No module named \"numpy\"" in 文本:
+            缺 = "（缺 numpy —— 设置 → 通到微信，点一次「装依赖」，装完重启桥接）"
+        elif "No module named" in 文本:
+            缺 = "（缺 Python 包 —— 设置 → 通到微信，点一次「装依赖」）"
+        if uia_坏["连败"] >= 3 and time.time() >= uia_坏["到"]:
+            uia_坏["到"] = time.time() + 300
+            log(
+                "UIA 连着 %d 次起不来，先停 5 分钟不再碰微信窗口（省得它盲点坐标乱点）%s"
+                % (uia_坏["连败"], 缺)
+            )
+
+    def _uia熔断中():
+        return time.time() < uia_坏["到"]
+
+    def get_gui():
+        if gui_box["gui"] is None:
+            gui_box["gui"] = WeChatGUI()
+            log("WeChatGUI 已就绪")
+        return gui_box["gui"]
+
+    def _取引擎():
+        """每次发送都问一次最新的 UIA 引擎。
+
+        微信跑久了会把 accessibility gate 那个字节归零，缓存的引擎会「假死」：
+        还能收消息，但一条也发不出去，只能重启桥接 —— 每次重取能避开这个坑。
+
+        注意：这里**不打 quiet 补丁**。后台静默那条路（_activate 直接返回 +
+        _force_foreground 假装成功）会让窗口没真正激活、后面的点击和粘贴落空，
+        切会话时直接把发送卡死。先回到原生行为：会冒头，但发得出去。
+        """
+        if _uia熔断中():
+            return None
+        try:
+            gui = get_gui()
+            u = gui._get_uia()
+            if u is None:
+                _记UIA失败("引擎给回 None")
+                return None
+            uia_坏["连败"] = 0
+            uia_坏["到"] = 0.0
+            return u
+        except Exception as e:
+            log("取 UIA 引擎失败：", repr(e))
+            try:
+                log("  UIA 异常详情：\n" + traceback.format_exc(limit=6))
+            except Exception:
+                pass
+            _记UIA失败(e)
+            return None
+
+    def _recover_uia(原因=""):
+        """强制重新热激活 UIA（refresh=True），成功返回 True。"""
+        if _uia熔断中():
+            return False
+        try:
+            gui = get_gui()
+            u = gui._get_uia(refresh=True)
+            if u is not None:
+                uia_坏["连败"] = 0
+                uia_坏["到"] = 0.0
+                log("UIA 已重新热激活" + (("（" + 原因 + "）") if 原因 else ""))
+                return True
+            _记UIA失败("热激活给回 None")
+        except Exception as e:
+            log("UIA 重新热激活异常：", repr(e))
+            _记UIA失败(e)
+        return False
+
     log("连接微信数据库（只读）…")
     try:
         db = WeChatDB()
@@ -462,10 +528,7 @@ def main():
     def is_blocked(chat, nickname, cid=""):
         # 屏蔽名单三种写法都认：显示名（群名/昵称）、群里的 wxid、会话 id。
         # 只认显示名的话，一改备注就漏，所以底层那个码永远多认一份。
-        for b in CFG["屏蔽"]:
-            if b and (b == chat or b == nickname or (cid and b == cid)):
-                return True
-        return False
+        return any(b and (b == chat or b == nickname or (cid and b == cid)) for b in CFG["屏蔽"])
 
     def diary_path(chat):
         base = CFG["日记目录"] or os.path.join(os.path.expanduser("~"), ".dsh", "wechat-diary")
@@ -536,86 +599,10 @@ def main():
 
     # ---------- 发：从 DSH 取队列，用 UIA 发出去 ----------
 
-    gui_box = {"gui": None}
-    send_lock = threading.Lock()
-    # 刚发出去的消息：同一个微信号，自己发的都会进库 ——
-    # 靠这个列表把「我们发的」跟「主人自己在手机上打的」区分开，不然会自问自答。
-    recently_sent = []
-    # 上一次往外发的时间。文件传输助手发完立刻会被读回来，几秒内一律不看（防回环的兜底）
-    STATE = {"last_send": 0.0}
-
-    def 静音窗口操作(gui):
-        """把 gui 上「会主动把微信拉到前台」的方法换成空操作。
-
-        wechatauto 发送前习惯先 ensure_visible()（最小化遮挡窗口 + 置顶 +
-        ShowWindow(SW_RESTORE)），这是窗口在后台发送时自己冒头的最大来源。
-        UIA 写控件不需要窗口在前台，所以这里直接让它「当作已经可见」。
-        图片发送走的是另一条显式前台路径（_ensure_wechat_ready(前台=True)），
-        不受这里影响。
-        """
-        try:
-            if getattr(gui, "_quiet_gui", False):
-                return
-            gui.ensure_visible = lambda *a, **k: True
-            gui.bring_to_front = lambda *a, **k: True
-            gui._minimize_blockers = lambda *a, **k: 0
-            gui._quiet_gui = True
-        except Exception as e:
-            log("静音窗口操作失败（不影响发送）：", repr(e))
-
-    def get_gui():
-        if gui_box["gui"] is None:
-            gui_box["gui"] = WeChatGUI()
-            log("WeChatGUI 已就绪")
-        return gui_box["gui"]
-
-    def _foreground_wechat():
-        """把微信主窗口拉到前面。只在发送失败重试时用 —— 平时不抢你的前台。"""
-        try:
-            import win32gui
-
-            found = []
-
-            def cb(hwnd, _):
-                try:
-                    if win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd) == "微信":
-                        found.append(hwnd)
-                except Exception:
-                    pass
-                return True
-
-            win32gui.EnumWindows(cb, None)
-            if found:
-                win32gui.ShowWindow(found[0], 9)          # SW_RESTORE
-                win32gui.SetForegroundWindow(found[0])    # 拉到前面
-                time.sleep(0.5)
-                return True
-        except Exception as e:
-            log("把微信窗口拉到前面失败：", repr(e))
-        return False
-
-    def _minimize_wechat():
-        """发完把微信收起来 —— 不然它被拉到前台，主人正在干别的就被打断了。"""
-        try:
-            import win32gui
-
-            found = []
-
-            def cb(hwnd, _):
-                try:
-                    if win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd) == "微信":
-                        found.append(hwnd)
-                except Exception:
-                    pass
-                return True
-
-            win32gui.EnumWindows(cb, None)
-            if found:
-                win32gui.ShowWindow(found[0], 6)          # SW_MINIMIZE
-                return True
-        except Exception as e:
-            log("最小化微信失败：", repr(e))
-        return False
+    # gui_box / send_lock / get_gui / UIA 熔断状态与 _取引擎 已上移到连接数据库之前，
+    # 这样 UIA 预热能和开库并行（见 main 开头）。
+    # 发送期间置顶的微信窗口句柄：发完要取消置顶。
+    STATE = {}
 
     def _强设前台(hwnd):
         """把窗口真正顶到前台。
@@ -742,169 +729,6 @@ def main():
         except Exception:
             pass
 
-    def _守护最小化(hwnd):
-        """发送期间盯着窗口，看它有没有被谁拉出来（只记录，不动手）。
-
-        以前是「一冒头就按回去」，结果切会话时新会话的输入框跟着丢焦点，
-        字发不出去。收回最小化交给 send_one 的 finally（_还原窗口），
-        那会儿发送已经结束，按回去不会再打断任何操作。
-        """
-        stopped = threading.Event()
-
-        def 跑():
-            报过 = False
-            while not stopped.is_set():
-                try:
-                    import win32gui
-
-                    if hwnd and win32gui.IsWindow(hwnd) and not win32gui.IsIconic(hwnd):
-                        if not 报过:
-                            log("窗口被拉起来了（发送过程中）")
-                            报过 = True
-                except Exception:
-                    pass
-                time.sleep(0.25)
-
-        threading.Thread(target=跑, daemon=True).start()
-        return stopped
-
-    def _install_quiet_uia(u):
-        """给 UIA 引擎打补丁：quiet_mode 下 _activate 直接返回，不抢前台。
-
-        whale-girl 实测 18/18：微信最小化、被遮挡、前台全屏时都能正常发送，
-        所以「把窗口拉到最前」这一步可以省掉。不改第三方库文件，只改实例。
-        """
-        try:
-            import types
-
-            if getattr(u, "_quiet_patch", False):
-                u.quiet_mode = True
-                return
-            orig = getattr(u, "_activate", None)
-            if orig is None:
-                return
-
-            def patched(self, win, _orig=orig):
-                if getattr(self, "quiet_mode", False):
-                    return
-                return _orig(win)
-
-            u._activate = types.MethodType(patched, u)
-
-            # 还有一个漏网的：_force_foreground 会 ShowWindow(SW_RESTORE) +
-            # SetForegroundWindow，把最小化的微信直接拉出来。安静模式下让它
-            # 直接「假装成功」——UIA 写控件并不需要窗口在前台。
-            if not getattr(u, "_quiet_ff", False):
-                try:
-                    u._force_foreground = lambda hwnd: True
-                    u._quiet_ff = True
-                except Exception:
-                    pass
-
-            # 点击补丁：wechatauto 的 _click_ctrl 会 SetCursorPos + 真实鼠标点击，
-            # 切会话/搜索时屏幕上鼠标乱飞就是它。这里优先用 UIA 的 Invoke/Select，
-            # 不碰鼠标；控件不支持时才退回原来的模拟点击。
-            orig_click = getattr(u, "_click_ctrl", None)
-            if orig_click is not None and not getattr(u, "_quiet_click", False):
-                def quiet_click(self, ctrl, right=False, _orig=orig_click):
-                    if right:
-                        return _orig(ctrl, right=True)
-                    err1 = err2 = None
-                    try:
-                        ctrl.GetInvokePattern().Invoke()
-                        log("点击控件：走 Invoke（不动鼠标）")
-                        return True
-                    except Exception as e:
-                        err1 = repr(e)
-                    try:
-                        ctrl.GetSelectionItemPattern().Select()
-                        log("点击控件：走 Select（不动鼠标）")
-                        return True
-                    except Exception as e:
-                        err2 = repr(e)
-                    log("点击控件：退回真实鼠标点击（%s / %s）" % (err1, err2))
-                    return _orig(ctrl, right=False)
-
-                u._click_ctrl = types.MethodType(quiet_click, u)
-                u._quiet_click = True
-
-            u._quiet_patch = True
-            u.quiet_mode = True
-        except Exception as e:
-            log("后台模式补丁没打上（不影响发送）：", repr(e))
-
-    # UIA 起不来时的熔断。
-    # wechatauto 的 UIA 一失败就退化成「按固定坐标盲点」：每秒两三次扫屏、枚举窗口、
-    # 顺手最小化挡着的窗口 —— 主人看到的就是电脑卡成幻灯片，桌面还自己动。
-    # 所以连着起不来几次就先停手，别让它一直空转。
-    uia_坏 = {"连败": 0, "到": 0.0}
-
-    def _记UIA失败(原因=""):
-        uia_坏["连败"] += 1
-        文本 = str(原因)
-        缺 = ""
-        if "No module named 'numpy'" in 文本 or "No module named \"numpy\"" in 文本:
-            缺 = "（缺 numpy —— 设置 → 通到微信，点一次「装依赖」，装完重启桥接）"
-        elif "No module named" in 文本:
-            缺 = "（缺 Python 包 —— 设置 → 通到微信，点一次「装依赖」）"
-        if uia_坏["连败"] >= 3 and time.time() >= uia_坏["到"]:
-            uia_坏["到"] = time.time() + 300
-            log(
-                "UIA 连着 %d 次起不来，先停 5 分钟不再碰微信窗口（省得它盲点坐标乱点）%s"
-                % (uia_坏["连败"], 缺)
-            )
-
-    def _uia熔断中():
-        return time.time() < uia_坏["到"]
-
-    def _取引擎():
-        """每次发送都问一次最新的 UIA 引擎。
-
-        微信跑久了会把 accessibility gate 那个字节归零，缓存的引擎会「假死」：
-        还能收消息，但一条也发不出去，只能重启桥接 —— 每次重取能避开这个坑。
-
-        注意：这里**不打 quiet 补丁**。后台静默那条路（_activate 直接返回 +
-        _force_foreground 假装成功）会让窗口没真正激活、后面的点击和粘贴落空，
-        切会话时直接把发送卡死。先回到原生行为：会冒头，但发得出去。
-        """
-        if _uia熔断中():
-            return None
-        try:
-            gui = get_gui()
-            u = gui._get_uia()
-            if u is None:
-                _记UIA失败("引擎给回 None")
-                return None
-            uia_坏["连败"] = 0
-            uia_坏["到"] = 0.0
-            return u
-        except Exception as e:
-            log("取 UIA 引擎失败：", repr(e))
-            try:
-                log("  UIA 异常详情：\n" + traceback.format_exc(limit=6))
-            except Exception:
-                pass
-            _记UIA失败(e)
-            return None
-
-    def _recover_uia(原因=""):
-        """强制重新热激活 UIA（refresh=True），成功返回 True。"""
-        if _uia熔断中():
-            return False
-        try:
-            gui = get_gui()
-            u = gui._get_uia(refresh=True)
-            if u is not None:
-                uia_坏["连败"] = 0
-                uia_坏["到"] = 0.0
-                log("UIA 已重新热激活" + (("（" + 原因 + "）") if 原因 else ""))
-                return True
-            _记UIA失败("热激活给回 None")
-        except Exception as e:
-            log("UIA 重新热激活异常：", repr(e))
-            _记UIA失败(e)
-        return False
-
     def _press_enter(次=2, ctrl=False):
         """底层按键补回车。
 
@@ -928,6 +752,18 @@ def main():
             log("补回车失败：", repr(e))
             return False
 
+    def _写剪贴板(文字):
+        """把一段文字放进 Windows 剪贴板（CF_UNICODETEXT）。"""
+        import win32clipboard
+        import win32con
+
+        win32clipboard.OpenClipboard()
+        try:
+            win32clipboard.EmptyClipboard()
+            win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT, 文字)
+        finally:
+            win32clipboard.CloseClipboard()
+
     def _keyboard_send(文字, chat):
         """完全不依赖 UIA 的发送通道：Ctrl+F 搜会话 → 粘贴 → 回车 → 查库确认。
 
@@ -949,14 +785,7 @@ def main():
             import win32api
 
             def _粘贴(s, 等待=0.4):
-                import win32clipboard
-
-                win32clipboard.OpenClipboard()
-                try:
-                    win32clipboard.EmptyClipboard()
-                    win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT, s)
-                finally:
-                    win32clipboard.CloseClipboard()
+                _写剪贴板(s)
                 time.sleep(0.1)
                 win32api.keybd_event(0x11, 0, 0, 0)      # Ctrl
                 win32api.keybd_event(0x56, 0, 0, 0)      # V
@@ -998,19 +827,8 @@ def main():
             try:
                 import win32gui
 
-                found = []
-
-                def cb(hwnd, _):
-                    try:
-                        if win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd) == "微信":
-                            found.append(hwnd)
-                    except Exception:
-                        pass
-                    return True
-
-                win32gui.EnumWindows(cb, None)
-                if found:
-                    h = found[0]
+                h = _微信窗口()
+                if h:
                     if win32gui.IsIconic(h):
                         win32gui.ShowWindow(h, 9)  # 只还原最小化窗口，保留最大化状态
                     if not _强设前台(h):
@@ -1039,32 +857,6 @@ def main():
                 log("微信窗口准备失败：", repr(e))
             time.sleep(0.4)
         return False
-
-    def 拆条(text: str, 上限: int = 26):
-        """把一段话拆成几条短消息：先按换行分段，长段再按句子拆。"""
-        out = []
-        for 段 in re.split(r"\n+", str(text or "")):
-            段 = 段.strip()
-            if not 段:
-                continue
-            if len(段) <= 上限:
-                out.append(段)
-                continue
-            句们 = re.split(r"(?<=[。！？!?…])", 段)
-            cur = ""
-            for 句 in 句们:
-                if not 句:
-                    continue
-                if len(cur) + len(句) <= 上限:
-                    cur += 句
-                else:
-                    if cur.strip():
-                        out.append(cur.strip())
-                    cur = 句
-            if cur.strip():
-                out.append(cur.strip())
-        return out or [str(text or "").strip()]
-
 
     def _chat_username(chat):
         """聊天名 → 数据库里的 username。群必须走 group_name_to_id（nickname 查不到群）。"""
@@ -1098,7 +890,7 @@ def main():
         return False
 
     # 进程内「这句我已经发出去过」的记录。数据库查询有 25/120 秒的时间窗，
-    # 兜底通道晚几秒醒来、或者拆条后隔了几十秒再补发，窗口一过就会重复发一遍
+    # 兜底通道晚几秒醒来、或者隔几十秒再补发，窗口一过就会重复发一遍
     # （就是「老是发两次一模一样」）。这里用不过期的内存记录兜住。
     _发过的段 = {}
     # 主通道每条消息自己的 id（同一条只发一次；文字相同但 id 不同就是要各发一次）
@@ -1631,10 +1423,7 @@ def main():
             return False
         except Exception as e:  # noqa: BLE001
             log("过滤式 @ 异常：%r" % (e,))
-            try:
-                _清空输入框()
-            except Exception:
-                pass
+            _清空输入框()
             return False
 
     def _艾特靠剪贴板(g, member, text, chat):
@@ -1691,10 +1480,7 @@ def main():
             return False
         except Exception as e:  # noqa: BLE001
             log("剪贴板式 @ 异常：%r" % (e,))
-            try:
-                _清空输入框()
-            except Exception:
-                pass
+            _清空输入框()
             return False
 
 
@@ -1726,15 +1512,7 @@ def main():
             # 再走后面的成员弹层查找；粘贴不上才退回只打一个 @。
             def _粘(s):
                 """直接用 win32 剪贴板 + Ctrl+V，绕开 uiautomation 自带粘贴偶发抛错。"""
-                import win32clipboard
-                import win32con
-
-                win32clipboard.OpenClipboard()
-                try:
-                    win32clipboard.EmptyClipboard()
-                    win32clipboard.SetClipboardData(win32con.CF_UNICODETEXT, s)
-                finally:
-                    win32clipboard.CloseClipboard()
+                _写剪贴板(s)
                 time.sleep(0.1)
                 e.SendKeys("{Ctrl}v", waitTime=0.05)
 
@@ -1762,16 +1540,8 @@ def main():
                 return False
             hwnd = int(root.NativeWindowHandle)
             pid = uia._pid_from_hwnd(hwnd)
-            roots = [root]
-            for popup in uia._search_popup_hwnds(hwnd, pid):
-                try:
-                    c = auto.ControlFromHandle(popup)
-                    if c is not None:
-                        roots.append(c)
-                except Exception:
-                    pass
-            def _找成员():
-                """在成员弹层里找这个人：先精确，再包含；每次重新枚举弹层窗口。"""
+
+            def _弹层根():
                 rs = [root]
                 for popup in uia._search_popup_hwnds(hwnd, pid):
                     try:
@@ -1780,6 +1550,13 @@ def main():
                             rs.append(c)
                     except Exception:
                         pass
+                return rs
+
+            roots = _弹层根()
+
+            def _找成员():
+                """在成员弹层里找这个人：先精确，再包含；每次重新枚举弹层窗口。"""
+                rs = _弹层根()
                 for 判据 in (
                     lambda c: (c.ControlTypeName == "ListItemControl" and (c.Name or "").strip() == member),
                     lambda c: (c.ControlTypeName == "ListItemControl" and member in (c.Name or "")),
@@ -1882,10 +1659,7 @@ def main():
             return True
         except Exception as e:  # noqa: BLE001
             log("UIA @ 异常：%r" % (e,))
-            try:
-                _清空输入框()
-            except Exception:
-                pass
+            _清空输入框()
             return False
 
     def _发带艾特(g, member, text, chat, member_id="", 找不到=None):
@@ -1897,11 +1671,8 @@ def main():
         群友改昵称/群昵称时：用消息里带的那个名字先试，不行再用 wxid 去库里查一遍现在的昵称，
         两个名字都试过才算“找不到”。
         """
-        候选 = []
-        for 名 in (member,):
-            名 = str(名 or "").strip()
-            if 名 and 名 not in 候选:
-                候选.append(名)
+        名 = str(member or "").strip()
+        候选 = [名] if 名 else []
         if member_id:
             try:
                 最新 = str(db.get_nickname(member_id) or "").strip()
@@ -1924,10 +1695,7 @@ def main():
                 return True
         # 实在找不到这个人（UIA 里名字试到 10 个字、过滤式也试过）：这条不回复
         log("真 @%s 试到 10 个字也没找到：这条不回复" % member)
-        try:
-            _清空输入框()
-        except Exception:
-            pass
+        _清空输入框()
         if 找不到 is not None:
             找不到.append(member)
         return False
@@ -2059,10 +1827,7 @@ def main():
                 _引擎 = _取引擎()
                 # 发之前先清干净输入框：上一次失败的字留在里面，
                 # 这一次回车会把它一起带出去（同一句话发两遍的根源）
-                try:
-                    _清空输入框()
-                except Exception:
-                    pass
+                _清空输入框()
                 # 已经在目标会话里就别再搜一次 —— open_chat 要点搜索框、输入名字，
                 # 这些动作会把最小化的微信拉到前面来（主人就看见窗口突然蹦出来）
                 当前会话 = None
@@ -2155,7 +1920,6 @@ def main():
                         if not 条id and _already_sent(一, chat, within=25):
                             log("这句刚发过，跳过：%s" % 一[:30])
                             _记发过(一)
-                            recently_sent.append((clean_text(一), time.time()))
                             continue
                         if 艾特:
                             # 群里要真 @ 到人：用 UIA/OCR 在成员选择弹层里点那个人，
@@ -2204,15 +1968,10 @@ def main():
                             _press_enter(2)
                             _press_enter(1, ctrl=True)
                         _kick_enter()
-                        # 拆开发出去的每一条都记账 —— 不然文件传输助手里会被当成主人说的话读回来
-                        recently_sent.append((clean_text(一), time.time()))
+                        # 发出去的每一段都记进「发过」账本，防止重复补发同一句
                         _记发过(一)
                         time.sleep(0.35)
-                    recently_sent.append((clean_text(text), time.time()))
                     _记发过(text)
-                    STATE["last_send"] = time.time()
-                    if len(recently_sent) > 100:
-                        del recently_sent[:-100]
                     log("✅ 已发到微信（%s）：%s" % (chat, text[:40]))
                     发了 = True
 
@@ -2267,7 +2026,6 @@ def main():
 
                     for p in 待发:
                         # 单张路线：CF_DIB 位图粘贴（兼容不吃 CF_HDROP 的微信版本）
-                        t0 = time.time()
                         前图时 = _last_image_ts(chat)
                         try:
                             ok_img = _send_image_dib(gui, p, chat)
@@ -2460,6 +2218,8 @@ def main():
 
         # 预热：第一次 get_gui()/取 UIA 引擎会把微信窗口短暂恢复一下（要建控件树），
         # 放在这里提前建好，免得真发消息时才闪那一下。
+        # 注意必须等数据库和监听都建好再起：和 WeChatDB()/Listener 并发会互相卡住，
+        # 实测启动日志会停在连库或 昵称→监听 之间，几分钟都出不来「桥接已就绪」。
         def _预热():
             try:
                 with send_lock:
@@ -2570,7 +2330,7 @@ def main():
 
     # ---------- 收：图片 / 表情包落盘 ----------
 
-    媒体 = {"下载器": None, "导入失败": False}
+    媒体 = {"下载器": None}
 
     def _图片后缀(data):
         if len(data) >= 6 and data[:6] in (b"GIF87a", b"GIF89a"):
@@ -2623,8 +2383,6 @@ def main():
 
     def _保存图片(msg, username):
         """普通图片：本地 .dat 解密。wechatauto 的 MediaDownloader 会处理 wxgf。"""
-        if 媒体["导入失败"]:
-            return None
         try:
             if 媒体["下载器"] is None:
                 from wechatauto.media import MediaDownloader
@@ -3037,12 +2795,6 @@ def main():
         log("⚠ DSH 没应答：%s" % st.get("说"))
 
     log("桥接已就绪。Ctrl+C 停。")
-
-    # 不给任何人单独发连上问候
-    def _连上撒娇():
-        return
-
-    threading.Thread(target=_连上撒娇, daemon=True).start()
 
     try:
         while True:
