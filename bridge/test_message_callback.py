@@ -7,19 +7,22 @@ import ast
 import html
 from pathlib import Path
 import re
+import time
 import traceback
 import unittest
 from types import SimpleNamespace
 
 
 SOURCE = Path(__file__).with_name("wechat_bridge.py")
+HELPERS = ("_归一化时段时刻", "_归一化群自动回复时段", "in_group_auto_reply_window")
 
 
 class MessageCallbackTests(unittest.TestCase):
     def setUp(self):
         tree = ast.parse(SOURCE.read_text(encoding="utf-8-sig"))
-        callback = next(n for n in ast.walk(tree)
-                        if isinstance(n, ast.FunctionDef) and n.name == "on_message")
+        wanted = {"on_message", *HELPERS}
+        funcs = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in wanted]
+        self.assertEqual({n.name for n in funcs}, wanted)
         self.sent = []
         self.logs = []
         self.env = {
@@ -31,19 +34,19 @@ class MessageCallbackTests(unittest.TestCase):
             "ONLY_CHATS": [], "seen": set(),
             "db": SimpleNamespace(get_nickname=lambda sender: "Sender"),
             "is_blocked": lambda *args: False,
-            "CFG": {"日记": False, "群上下文条数": 3},
+            "CFG": {"日记": False, "群上下文条数": 3, "群自动回复时段": {"开启": False}},
             "self_name": "Bot", "self_remark": "",
             "group_context": lambda *args: "Context\n",
             "HOST_VERSION": (1, 2, 0),
             "_保存图片": lambda *args: "test-image.png",
-            "LAST_CHAT": {}, "time": SimpleNamespace(time=lambda: 100),
+            "LAST_CHAT": {}, "time": time,
             "http_json": self.receive,
             "log": lambda *args: self.logs.append(args),
         }
         # 同步消费投递队，检查回调放入的原始消息。
         self.env["投递队"] = SimpleNamespace(put=lambda item: self.receive("/dsh-wechat-bridge/receive", item[0]))
 
-        module = ast.Module(body=[callback], type_ignores=[])
+        module = ast.Module(body=funcs, type_ignores=[])
         exec(compile(ast.fix_missing_locations(module), str(SOURCE), "exec"), self.env)
 
     def receive(self, route, payload):
@@ -115,6 +118,49 @@ class MessageCallbackTests(unittest.TestCase):
     def test_不支持的消息类型直接忽略(self):
         self.dispatch(type="语音")
         self.assertEqual(self.sent, [])
+
+    def _给时段(self, window, hour, minute):
+        self.env["CFG"]["群自动回复时段"] = window
+        self.env["time"] = SimpleNamespace(
+            time=lambda: 100,
+            localtime=lambda now=None: time.struct_time((2026, 1, 1, hour, minute, 0, 3, 1, 0)),
+        )
+
+    def test_免艾特时段内未艾特的群消息也转进DSH(self):
+        self._给时段({"开启": True, "开始": "09:00", "结束": "18:00", "群": []}, 12, 0)
+        self.dispatch("Group question", "room@chatroom")
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.sent[0]["atMe"], False)
+        self.assertTrue(self.sent[0]["免@时段"])
+        self.assertEqual(self.sent[0]["question"], "Group question")
+        self.assertTrue(self.sent[0]["text"].startswith("Context\n"))
+        self.assertIn("必须回", self.sent[0]["text"])
+        self.assertIn("发送器不会替你 @ 人", self.sent[0]["text"])
+
+    def test_免艾特时段外未艾特的群消息仍不理(self):
+        self._给时段({"开启": True, "开始": "09:00", "结束": "18:00", "群": []}, 18, 0)
+        self.dispatch("Group question", "room@chatroom")
+        self.assertEqual(self.sent, [])
+
+    def test_免艾特时段结束留空视为全天(self):
+        self._给时段({"开启": True, "开始": "09:01", "结束": "", "群": []}, 14, 32)
+        self.dispatch("Group question", "room@chatroom")
+        self.assertEqual(len(self.sent), 1)
+        self.assertTrue(self.sent[0]["免@时段"])
+
+    def test_免艾特时段跨午夜并限定群(self):
+        window = {"开启": True, "开始": "22:00", "结束": "02:00", "群": ["Test chat"]}
+        self._给时段(window, 23, 30)
+        self.dispatch("Group question", "room@chatroom")
+        self.assertEqual(len(self.sent), 1)
+        self.assertTrue(self.sent[0]["免@时段"])
+        self._给时段(window, 12, 0)
+        self.dispatch("Group question", "room@chatroom")
+        self.assertEqual(len(self.sent), 1)
+        self.env["display_name"] = lambda username: "Other chat"
+        self._给时段(window, 23, 30)
+        self.dispatch("Group question", "other@chatroom")
+        self.assertEqual(len(self.sent), 1)
 
 
 if __name__ == "__main__":

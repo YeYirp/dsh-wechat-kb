@@ -81,6 +81,8 @@ CFG = {
     "日记": True,
     "日记目录": "",
     "屏蔽": [],
+    # 群聊免 @ 时段（默认关）：开着时，时段内的群消息没被 @ 也转进 DSH
+    "群自动回复时段": {"开启": False, "开始": "09:00", "结束": "18:00", "群": []},
 }
 CFG_TS = 0.0
 
@@ -106,6 +108,62 @@ def _活跃群列表():
         return []
 
 
+def _归一化时段时刻(value, default):
+    """HH:MM 校验；非法值回默认，空串保持空串。"""
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", raw)
+    if not m:
+        return default
+    h, mi = int(m.group(1)), int(m.group(2))
+    if h > 23 or mi > 59:
+        return default
+    return "%02d:%02d" % (h, mi)
+
+
+def _归一化群自动回复时段(value):
+    w = value if isinstance(value, dict) else {}
+    return {
+        "开启": bool(w.get("开启")),
+        "开始": _归一化时段时刻(w.get("开始"), "09:00"),
+        "结束": _归一化时段时刻(w.get("结束"), "18:00"),
+        "群": [str(x).strip() for x in (w.get("群") or []) if str(x).strip()],
+    }
+
+
+def in_group_auto_reply_window(now=None, chat=None, chat_id=None, cfg=None):
+    """这条群消息是否落在免 @ 时段（本机时间，HH:MM，结束时刻不含）。
+
+    支持跨午夜（22:00 → 02:00）；起止相同、或任一时间留空 = 全天。
+    时段里「群」留空 = 所有已放行的群；填了 = 只对这些群生效（群名 / wxid / xxx@chatroom）。
+    """
+    w = (cfg if cfg is not None else CFG).get("群自动回复时段") or {}
+    if not w.get("开启"):
+        return False
+    start_raw, end_raw = str(w.get("开始") or "").strip(), str(w.get("结束") or "").strip()
+    start = _归一化时段时刻(start_raw, "") if start_raw else "00:00"
+    end = _归一化时段时刻(end_raw, "") if end_raw else start
+    if not start or not end:
+        return False
+    _归一化 = lambda s: int(s[:2]) * 60 + int(s[3:])
+    a, b = _归一化(start), _归一化(end)
+    t = time.localtime(now) if now is not None else time.localtime()
+    minute = t.tm_hour * 60 + t.tm_min
+    if a == b:
+        在时段 = True
+    elif a < b:
+        在时段 = a <= minute < b
+    else:
+        在时段 = minute >= a or minute < b
+    if not 在时段:
+        return False
+    名单 = [str(x).strip() for x in (w.get("群") or []) if str(x).strip()]
+    if not 名单:
+        return True
+    return (chat in 名单) or (chat_id in 名单)
+
+
 def refresh_config():
     """问宿主要一次配置。设置页改完不用重启桥接。"""
     global CFG, CFG_TS
@@ -119,6 +177,7 @@ def refresh_config():
             "日记": bool(c.get("日记", True)),
             "日记目录": str(c.get("日记目录") or "").strip(),
             "屏蔽": [str(x).strip() for x in (c.get("屏蔽") or []) if str(x).strip()],
+            "群自动回复时段": _归一化群自动回复时段(c.get("群自动回复时段")),
         }
         CFG["活跃群"] = _活跃群列表()
         CFG_TS = time.time()
@@ -2912,9 +2971,12 @@ def main():
             if is_group and CFG["日记"]:
                 diary_append(chat, create_time, nickname or "某人", content)
 
-            # 群里：只有真的 @ 了本账号才进 DSH；没 @ 一律不理（叫昵称、别名都不算）
+            # 群里：默认只有真的 @ 了本账号才进 DSH（叫昵称、别名都不算）；
+            # 开着「群聊免 @ 时段」且当前命中时段时，没 @ 的消息也转进去，
+            # 与被 @ 时一样按知识库回答（含未命中时的固定拒答句），只是回复不 @ 对方。
             原话 = content
             at_me = False
+            免艾特时段 = False
             if is_group:
                 # 真 @ 时微信会在名字后面插一个不可见分隔符 U+2005（「@海阔天空\u2005你好」）；
                 # 从别处复制的「@海阔天空 你好」只有普通空格，那是纯文本，不算 @ 我。
@@ -2925,11 +2987,15 @@ def main():
                     (("@%s\u2005" % n) in raw) or _尾.endswith("@" + n)
                     for n in 喊我
                 )
-                if not at_me:
+                免艾特时段 = (not at_me) and in_group_auto_reply_window(chat=chat, chat_id=username)
+                if not at_me and not 免艾特时段:
                     return
                 prefix = group_context(username, chat, CFG["群上下文条数"])
-                hint = ("（这条 @ 了你，必须回。不要在正文写 @%s，发送器会统一提醒一次。"
-                        "有检索结果就尽量回答：能完整回答就完整回答；只能回答一部分时，先答能确认的部分，"
+                # 被真 @ 与免@时段放行：回复口径一致（都按知识库必回），区别只在是否真 @ 对方。
+                开头 = ("（这条 @ 了你，必须回。不要在正文写 @%s，发送器会统一提醒一次。"
+                      if at_me else
+                      "（这条没 @ 你，但正处于免@时段，和被 @ 到一样必须回。不要在正文写 @%s，发送器不会替你 @ 人。")
+                hint = (开头 + "有检索结果就尽量回答：能完整回答就完整回答；只能回答一部分时，先答能确认的部分，"
                         "再用一句自然的话说明哪部分资料里没有，不要因为答不全就只回拒答。"
                         "回答尽量全面：相关的条件、例外、后果都要说；拿不准某一条是否适用时，用一句自然的补充说明，不要直接省略。"
                         "除非对方明确只要简短答案或只问某一点，否则不要只挑一部分讲。"
@@ -2965,11 +3031,13 @@ def main():
                 "sender": nickname or ("群里的人" if is_group else "对方"),
                 "senderId": sender,
                 "atMe": True if not is_group else at_me,
+                # 免@时段放行但没被真 @ 的消息：宿主据此区分「真 @」与「时段自动放行」
+                "免@时段": 免艾特时段,
                 "图片": 图片路径,
                 "图片类型": 图片类型,
             }
             投递摘要 = "%s ｜ %s" % (chat, content[:40])
-            投递状态 = {"at": at_me, "图": len(图片路径), "raw": raw[:80]}
+            投递状态 = {"at": at_me, "免@": 免艾特时段, "图": len(图片路径), "raw": raw[:80]}
             投递队.put((投递内容, 投递摘要, 投递状态))
         except Exception:
             log("处理消息出错：", traceback.format_exc(limit=2))
@@ -2999,9 +3067,11 @@ def main():
     threading.Thread(target=outbox_loop, daemon=True).start()
 
     refresh_config()
-    log("配置：群上下文 %d 条｜日记 %s｜屏蔽 %d 个" % (
+    _时段 = CFG["群自动回复时段"]
+    log("配置：群上下文 %d 条｜日记 %s｜屏蔽 %d 个｜免@时段 %s" % (
         CFG["群上下文条数"], "开" if CFG["日记"] else "关",
-        len(CFG["屏蔽"])))
+        len(CFG["屏蔽"]),
+        ("%s-%s" % (_时段["开始"], _时段["结束"])) if _时段["开启"] else "关"))
 
     def config_loop():
         nonlocal self_name, self_remark
