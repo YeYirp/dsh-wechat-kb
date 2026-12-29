@@ -8,7 +8,6 @@
       name: 'dsh-wechat-kb'
       config:
         enabled: true
-        answerPolicy: reference
         localStorePath: '${DSH_HOME}/project-knowledge-review/knowledge.json'
         projectName: 我的知识库
         requestTimeoutMs: 120000
