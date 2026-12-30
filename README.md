@@ -6,7 +6,7 @@
 
 | 项目 | 状态 |
 | --- | --- |
-| 源码版本 | 1.3.3 |
+| 源码版本 | 1.3.4 |
 | 许可 | MIT |
 | 宿主 | DSH（cordis bundle，条目 id `dsh-wechat-kb`） |
 | 来源 | 由两个上游插件合并，功能实现基本沿用 |
@@ -25,22 +25,28 @@
 ## 安装
 
 ```bash
-# 安装 v1.3.3
-dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git#v1.3.3
+# 安装 v1.3.4
+dsh plugin install git+https://github.com/YeYirp/dsh-wechat-kb.git#v1.3.4
 
 # 或在仓库根目录重新打包后安装
 npm pack
-dsh plugin install ./dsh-wechat-kb-1.3.3.tgz
+dsh plugin install ./dsh-wechat-kb-1.3.4.tgz
 ```
 
-未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。v1.3.3 的市场清单指向 `v1.3.3`，安装包为 `tarballs/dsh-wechat-kb-1.3.3.tgz`。历史安装包保留供回滚。
+未发布到 npm registry。插件市场用「自定义目录」加入：在「目录 / Catalogs」添加本仓库根目录的 `plugins.json`（或 clone 到本地后的文件路径），刷新后在「发现」里搜「微信知识库问答」。v1.3.4 的市场清单指向 `v1.3.4`，安装包为 `tarballs/dsh-wechat-kb-1.3.4.tgz`。历史安装包保留供回滚。
 
-## 版本更新历史（v1.0.0 – v1.3.3）
+## 版本更新历史（v1.0.0 – v1.3.4）
 
 <details>
 <summary>点击展开 / 收起全部版本更新</summary>
 
 分组规则：只有 `package.json` 里版本号发生变化的那次提交才单独成节；版本号没变的提交，连同它的说明一起并入所在的那一版。仓库没有 v1.0.3，1.0.2 之后直接到 1.0.4。
+
+### v1.3.4
+- **排除 logo 与纯标识图**：微信选图时明确排除 logo、纯品牌标识/商标和纯装饰图；回答正文里提到品牌名，也不能因此选该品牌的 logo。
+- **取图前置过滤**：体积小、很扁的横图（如 183×62 的 BOCI logo）在进入选图模型前就跳过。
+- 补充 `像标识图` 单元测试。
+- 版本号升至 1.3.4。
 
 ### v1.3.3
 - **内部重构与死代码清理**：删除未发布的旧前端产物 `lib/knowledge/web-client.js`、`lib/wechat-client.js`，移除空壳 `.d.ts`、零调用死函数和残留样式。
